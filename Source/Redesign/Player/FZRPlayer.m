@@ -880,6 +880,8 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     _lyricsButton = [self button:@"quote.bubble" size:kSmallGlyph label:@"Lyrics" action:@selector(toggleLyrics)];
     _route = [AVRoutePickerView new];
     _route.prioritizesVideoDevices = NO;
+    // As big as the lyrics and queue glyphs beside it, as spoti.pw draws it (AVRoutePickerView's own glyph is smaller).
+    _route.transform = CGAffineTransformMakeScale(1.25, 1.25);
     [view addSubview:_route];
     _queue = [self button:@"list.bullet" size:kSmallGlyph label:@"Queue" action:@selector(openQueue)];
 
@@ -1058,7 +1060,9 @@ static BOOL externalRoute(void) {
 #pragma mark layout
 
 static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
-    view.frame = CGRectMake(round(x - side / 2), round(y - side / 2), side, side);
+    // By bounds and centre, so a view drawn larger (AirPlay) keeps its place.
+    view.bounds = CGRectMake(0, 0, side, side);
+    view.center = CGPointMake(round(x), round(y));
 }
 
 - (void)viewDidLayoutSubviews {
