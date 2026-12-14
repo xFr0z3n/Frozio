@@ -1056,14 +1056,16 @@ static BOOL externalRoute(void) {
 - (void)updateSkipButtons {
     NSDictionary *queue = FZRNaviMusQueue();
     BOOL known = queue[@"current"] != nil;
-    NSUInteger before = [queue[@"history"] isKindOfClass:NSArray.class] ? [queue[@"history"] count] : 0, after = 0;
-    for (NSString *part in @[@"next", @"context", @"autoplay"]) after += [queue[part] isKindOfClass:NSArray.class] ? [queue[part] count] : 0;
+    // Previous: greyed on the first song of what was started (NaviMus's history keeps older plays, so it can't say).
+    // Next: greyed on its last song, when nothing added or left of it follows (autoplay may still go on: tappable).
+    NSUInteger ahead = 0, autoplay = [queue[@"autoplay"] isKindOfClass:NSArray.class] ? [queue[@"autoplay"] count] : 0;
+    for (NSString *part in @[@"next", @"context"]) ahead += [queue[part] isKindOfClass:NSArray.class] ? [queue[part] count] : 0;
     BOOL repeating = _repeatMode != 0;
-    BOOL canBack = !known || repeating || before > 0, canNext = !known || repeating || after > 0;
+    BOOL canBack = !known || repeating || FZRNaviMusQueuePosition() > 0, nextLit = !known || repeating || ahead > 0;
     _previous.enabled = canBack;
-    _next.enabled = canNext;
+    _next.enabled = nextLit || autoplay > 0;
     _previous.alpha = canBack ? 1 : 0.35;
-    _next.alpha = canNext ? 1 : 0.35;
+    _next.alpha = nextLit ? 1 : 0.35;
 }
 
 - (void)tick {
