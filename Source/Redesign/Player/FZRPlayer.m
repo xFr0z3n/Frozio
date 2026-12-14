@@ -46,6 +46,7 @@ NSString *const FZRKeyPlayerQueue = @"fz.redesign.player.queue";
 NSString *const FZRKeyPlayerMore = @"fz.redesign.player.more";
 NSString *const FZRKeyPlayerShrink = @"fz.redesign.player.shrink";
 NSString *const FZRKeyPlayerTimes = @"fz.redesign.player.times";
+NSString *const FZRKeyExplicitBadge = @"fz.redesign.explicitBadge";   // the E before explicit songs' artists (on)
 // chroma.pw's Artwork: 0 Cover Art, 1 Animated, 2 Visualizer, 3 Auto (an animated cover when there is one).
 static NSString *const kArtworkKey = @"fz.redesign.player.artwork";
 // An animated cover fills the whole screen behind the player (on), or stays in the cover's window (off).
@@ -931,8 +932,12 @@ static BOOL externalRoute(void) {
     NSDictionary *info = FZNowPlayingInfo();
     _title.text = string(info[MPMediaItemPropertyTitle]) ?: @"Not playing";
     _artist.text = string(info[MPMediaItemPropertyArtist]) ?: string(info[MPMediaItemPropertyAlbumArtist]) ?: @"";
+    // spoti.pw's E before the artist: NaviMus's Now Playing doesn't say, so the server's explicitStatus is asked once
+    // per song (getSong) and kept for the session.
     id explicitFlag = info[@"isExplicit"] ?: info[MPMediaItemPropertyIsExplicit];
-    _explicitBadge.hidden = !([explicitFlag respondsToSelector:@selector(boolValue)] && [explicitFlag boolValue]);
+    BOOL explicit = [explicitFlag respondsToSelector:@selector(boolValue)] && [explicitFlag boolValue];
+    if (!explicit) explicit = [self songIsExplicit:FZNowPlayingSongID()];
+    _explicitBadge.hidden = !explicit || !FZEnabled(FZRKeyExplicitBadge);
     _contextName.text = string(info[MPMediaItemPropertyAlbumTitle]) ?: @"";
     _contextName.hidden = !FZEnabled(FZRKeyPlayerContext);
     [self applyBackground];
@@ -1024,6 +1029,27 @@ static BOOL externalRoute(void) {
     [self tick];
     [self.view setNeedsLayout];
     [self showPaused:!playing animated:self.view.window != nil];
+}
+
+- (BOOL)songIsExplicit:(NSString *)songID {
+    static NSMutableDictionary<NSString *, NSNumber *> *known;
+    static NSMutableSet<NSString *> *asking;
+    if (!songID.length) return NO;
+    if (!known) { known = [NSMutableDictionary dictionary]; asking = [NSMutableSet set]; }
+    NSNumber *answer = known[songID];
+    if (answer) return answer.boolValue;
+    if (![asking containsObject:songID] && FZServerReady()) {
+        [asking addObject:songID];
+        __weak typeof(self) weakSelf = self;
+        FZServerGet(@"getSong", @{@"id": songID}, ^(NSDictionary *response, NSError *error) {
+            [asking removeObject:songID];
+            NSDictionary *song = [response[@"song"] isKindOfClass:NSDictionary.class] ? response[@"song"] : nil;
+            if (!song) return;
+            known[songID] = @([string(song[@"explicitStatus"]) isEqualToString:@"explicit"]);
+            if (known[songID].boolValue && [songID isEqualToString:FZNowPlayingSongID()]) [weakSelf refresh];
+        });
+    }
+    return NO;
 }
 
 // As spoti.pw and taurus show them: previous greyed on the queue's first song, next on its last (unless repeating).
@@ -1874,11 +1900,12 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *queue = FZWithSymbol(FZSwitchRow(@"Queue", @"NaviMus's queue, in this player.", FZRKeyPlayerQueue), @"list.bullet");
     FZModRow *more = FZWithSymbol(FZSwitchRow(@"⋯ menu", nil, FZRKeyPlayerMore), @"ellipsis.circle");
     FZModRow *shrink = FZWithSymbol(FZSwitchRow(@"Smaller cover while paused", nil, FZRKeyPlayerShrink), @"arrow.down.right.and.arrow.up.left");
+    FZModRow *explicitBadge = FZWithSymbol(FZSwitchRow(@"E for explicit songs", @"Before the artist, in the player and on album and playlist pages, as spoti.pw shows it.", FZRKeyExplicitBadge), @"e.square.fill");
     FZModRow *thermal = FZWithSymbol(FZSwitchRow(@"Slow down when the phone is warm", @"Fluid artwork and the Visualizer draw less often when the phone gets warm, and stop when it's hot. Off keeps them at full speed.", FZRKeyThermal), @"thermometer.medium");
     FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", kAnimatedFullScreenKey), @"arrow.up.left.and.arrow.down.right");
     return @[
         FZNotedSection(@"Rebuilt player", @[rebuilt], @"Applies right away."),
         FZSection(@"Mini player", @[miniPlay, miniPrevious, miniNext, miniAirPlay, miniDownload, miniProgress, miniRound, miniSwipe]),
-        FZSection(@"Player", @[background, fluidLook, slot, context, download, shuffle, repeat, times, airPlay, sleep, lyrics, queue, more, shrink, animatedFull, thermal]),
+        FZSection(@"Player", @[background, fluidLook, slot, context, download, shuffle, repeat, times, explicitBadge, airPlay, sleep, lyrics, queue, more, shrink, animatedFull, thermal]),
     ];
 }

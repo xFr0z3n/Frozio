@@ -100,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
             if not album:
                 return self.subsonic({"error": {"code": 70, "message": "Album not found"}}, ok=False)
             return self.subsonic({"album": album})
+        if endpoint == "getSong":
+            # Every song explicit, so the player's E shows in the harness.
+            return self.subsonic({"song": {"id": query.get("id", ""), "title": "Harness Song", "explicitStatus": "explicit"}})
         if endpoint == "getPlaylist":
             # A playlist as Navidrome answers it: owner, songCount, duration, its songs under "entry", each with its cover.
             songs = [dict(song, coverArt="al-%d" % song["track"], albumId="al-1") for song in ALBUMS["al-1"]["song"]] * 3

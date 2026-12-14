@@ -1,6 +1,6 @@
 // FZRSnappy: "Snappy" in Frozio settings → Appearance (the user's request, build 73: "do everything instantly").
 // Only what opens and closes is sped up: pushes and pops, sheets, menus, the player. While one of those starts, every
-// window's layer runs 1000× faster for a moment, then normal speed again. The whole window used to stay fast, which
+// window's layer runs twice as fast for a moment, then normal speed again. The whole window used to stay fast, which
 // also raced what should keep its pace: the playing bars, the text cursor in a search field (the user, build 74).
 // The layer's own clock is carried across each change of speed, so nothing running jumps.
 #import <UIKit/UIKit.h>
@@ -12,8 +12,10 @@
 #import "Prefs/FZSettings.h"
 
 NSString *const FZKeySnappy = @"fz.snappy";
-static const float kFast = 1000;
-static const NSTimeInterval kBurst = 0.45;   // wall-clock time a transition gets at full speed (plenty at 1000×)
+// Twice as fast: quick, but the animation still shows (at 1000× the player's growing out of the mini bar was gone;
+// the user, build 75).
+static const float kFast = 2;
+static const NSTimeInterval kBurst = 0.6;    // wall-clock time a transition runs fast (1.2 s of animation time)
 
 static NSInteger sBursts;
 
@@ -80,7 +82,9 @@ void FZInstallSnappy(void) {
     FZHookInstanceMethod(UINavigationController.class, @selector(popToRootViewControllerAnimated:), "@@:B", (IMP)fz_popToRoot, &fz_origPopToRoot, "snappy.popToRoot");
     FZHookInstanceMethod(UINavigationController.class, @selector(setViewControllers:animated:), "v@:@B", (IMP)fz_setVCs, &fz_origSetVCs, "snappy.setVCs");
     // A window left fast by an older build is put back to normal speed.
-    [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification object:nil queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(NSNotification *n) { if (sBursts == 0) setSpeed(1); }];
+    for (NSNotificationName name in @[UIWindowDidBecomeVisibleNotification, UISceneDidActivateNotification, UIApplicationDidBecomeActiveNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(NSNotification *n) { if (sBursts == 0) setSpeed(1); }];
+    }
     FZLog("snappy: %@ (transitions only)", [[FZSettings defaults] boolForKey:FZKeySnappy] ? @"on" : @"off");
 }

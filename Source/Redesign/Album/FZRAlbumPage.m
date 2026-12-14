@@ -888,7 +888,7 @@ static NSString *string(id value) {
     NSDictionary *song = _songs[(NSUInteger)path.row];
     cell.name.text = string(song[@"title"]);
     cell.artists.text = string(song[@"displayArtist"]) ?: string(song[@"artist"]);
-    cell.explicitBadge.hidden = ![string(song[@"explicitStatus"]) isEqualToString:@"explicit"];
+    cell.explicitBadge.hidden = ![string(song[@"explicitStatus"]) isEqualToString:@"explicit"] || !FZEnabled(FZRKeyExplicitBadge);
     cell.cover.hidden = !_playlist;
     if (_playlist) [self loadCover:string(song[@"coverArt"]) ?: string(song[@"albumId"]) into:cell];
     [cell.more removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];

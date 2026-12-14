@@ -10,6 +10,7 @@
 #import <UIKit/UIKit.h>
 
 // Switches (FZEnabled: on until switched off; FZHidden: off until switched on).
+extern NSString *const FZRKeyExplicitBadge;     // "fz.redesign.explicitBadge": E before explicit songs' artists (on)
 extern NSString *const FZRKeyPlayerRebuilt;      // "fz.redesign.player": the rebuilt mini player and player (on)
 extern NSString *const FZRKeyMiniPlayPause;      // mini player: play/pause (on)
 extern NSString *const FZRKeyMiniPrevious;       // previous (off)
