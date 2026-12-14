@@ -4,6 +4,7 @@
 #import <objc/message.h>
 #import "Redesign/Player/FZRAnimatedCovers.h"
 #import "Redesign/Player/FZRQueue.h"
+#import "Redesign/Data/FZRExplicit.h"
 #import "Redesign/Album/FZRAlbumPage.h"
 #import "Redesign/Data/FZServer.h"
 #import "Redesign/Kit/FZRTokens.h"
@@ -466,6 +467,7 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
 
 @implementation FZRAlbumPage {
     NSString *_shownCover;   // the coverArt whose picture the hero shows
+    NSSet<NSString *> *_explicitIDs;   // songs with spoti.pw's E (server, or Apple's catalogue)
     NSString *_albumID;    // the album's, or the playlist's
     BOOL _playlist;
     __weak UIViewController *_naviMusPage;
@@ -666,6 +668,33 @@ static NSString *string(id value) {
 }
 
 - (void)finishShowing:(NSDictionary *)album {
+    // Which songs get the E: the server's answer, else Apple's catalogue for the album (one search).
+    if (FZEnabled(FZRKeyExplicitBadge)) {
+        NSString *albumTitle = _playlist ? nil : string(album[@"name"]);
+        NSString *albumArtist = string(album[@"artist"]) ?: string(album[@"displayArtist"]);
+        __weak typeof(self) weakSelf = self;
+        void (^show)(NSSet *) = ^(NSSet *ids) {
+            typeof(self) page = weakSelf;
+            if (!page || [ids isEqualToSet:page->_explicitIDs ?: [NSSet set]]) return;
+            page->_explicitIDs = ids;
+            [page->_table reloadRowsAtIndexPaths:page->_table.indexPathsForVisibleRows withRowAnimation:UITableViewRowAnimationNone];
+        };
+        if (albumTitle) {
+            FZRExplicitForSongs(_songs, albumTitle, albumArtist, show);
+        } else {
+            // A playlist mixes albums: song by song, from what's known or the catalogue.
+            NSMutableSet *ids = [NSMutableSet set];
+            for (NSDictionary *song in _songs) {
+                NSString *songID = string(song[@"id"]);
+                if (!songID) continue;
+                FZRExplicitForSong(songID, string(song[@"title"]), string(song[@"artist"]), string(song[@"explicitStatus"]), ^(BOOL explicit) {
+                    if (!explicit) return;
+                    [ids addObject:songID];
+                    show([ids copy]);
+                });
+            }
+        }
+    }
     [_header setNeedsLayout];
     [self.view setNeedsLayout];
     [_table reloadData];
@@ -888,7 +917,8 @@ static NSString *string(id value) {
     NSDictionary *song = _songs[(NSUInteger)path.row];
     cell.name.text = string(song[@"title"]);
     cell.artists.text = string(song[@"displayArtist"]) ?: string(song[@"artist"]);
-    cell.explicitBadge.hidden = ![string(song[@"explicitStatus"]) isEqualToString:@"explicit"] || !FZEnabled(FZRKeyExplicitBadge);
+    BOOL explicit = [string(song[@"explicitStatus"]) isEqualToString:@"explicit"] || [_explicitIDs containsObject:string(song[@"id"]) ?: @""];
+    cell.explicitBadge.hidden = !explicit || !FZEnabled(FZRKeyExplicitBadge);
     cell.cover.hidden = !_playlist;
     if (_playlist) [self loadCover:string(song[@"coverArt"]) ?: string(song[@"albumId"]) into:cell];
     [cell.more removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
