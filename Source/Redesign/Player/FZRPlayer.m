@@ -875,7 +875,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     _previous = [self button:@"backward.fill" size:kSkipGlyph label:@"Previous" action:@selector(previous)];
     _play = [self button:@"play.fill" size:44 label:@"Play" action:@selector(playPause)];
     _next = [self button:@"forward.fill" size:kSkipGlyph label:@"Next" action:@selector(next)];
-    _slot = [self button:@"timer" size:kSmallGlyph label:@"Sleep timer" action:nil];
+    _slot = [self button:@"stopwatch" size:kSmallGlyph label:@"Sleep timer" action:nil];
 
     _lyricsButton = [self button:@"quote.bubble" size:kSmallGlyph label:@"Lyrics" action:@selector(toggleLyrics)];
     _route = [AVRoutePickerView new];
@@ -995,7 +995,7 @@ static BOOL externalRoute(void) {
         [_slot addTarget:self action:@selector(cycleRepeat) forControlEvents:UIControlEventTouchUpInside];
         _slot.hidden = !FZEnabled(FZRKeyPlayerRepeat);
     } else {
-        [_slot setSymbol:@"timer"];
+        [_slot setSymbol:@"stopwatch"];   // spoti.pw's: a stopwatch, the button on top
         _slot.glyph.tintColor = sSleepTimer ? FZRAccent() : FZRPrimary();
         _slot.accessibilityLabel = @"Sleep timer";
         _slot.menu = sleepMenu();
