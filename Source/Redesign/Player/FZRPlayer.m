@@ -1887,7 +1887,8 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *miniPrevious = FZWithSymbol(FZOptionRow(@"Previous", nil, @"fz.redesign.mini.previous"), @"backward");
     FZModRow *miniNext = FZWithSymbol(FZSwitchRow(@"Next", nil, @"fz.redesign.mini.next"), @"forward");
     FZModRow *miniAirPlay = FZWithSymbol(FZOptionRow(@"AirPlay", nil, @"fz.redesign.mini.airplay"), @"airplayaudio");
-    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"Download", @"In place of chroma.pw's +.", @"fz.redesign.mini.download"), @"arrow.down.circle");
+    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play, as spoti.pw's.", @"fz.redesign.mini.download"), @"plus.circle");
+    FZModRow *miniDownloadInstead = FZWithSymbol(FZHideRow(@"Download instead of +", nil, FZRKeyMiniDownloadInstead), @"arrow.down.circle");
     FZModRow *miniProgress = FZWithSymbol(FZSwitchRow(@"Progress line", nil, @"fz.redesign.mini.progress"), @"minus");
     FZModRow *miniRound = FZWithSymbol(FZSwitchRow(@"Round cover", nil, @"fz.redesign.mini.roundArtwork"), @"circle");
     FZModRow *miniSwipe = FZWithSymbol(FZSwitchRow(@"Swipe to change song", nil, @"fz.redesign.mini.swipe"), @"hand.draw");
@@ -1912,7 +1913,7 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", kAnimatedFullScreenKey), @"arrow.up.left.and.arrow.down.right");
     return @[
         FZNotedSection(@"Rebuilt player", @[rebuilt], @"Applies right away."),
-        FZSection(@"Mini player", @[miniPlay, miniPrevious, miniNext, miniAirPlay, miniDownload, miniProgress, miniRound, miniSwipe]),
+        FZSection(@"Mini player", @[miniPlay, miniPrevious, miniNext, miniAirPlay, miniDownload, miniDownloadInstead, miniProgress, miniRound, miniSwipe]),
         FZSection(@"Player", @[background, fluidLook, slot, context, download, shuffle, repeat, times, explicitBadge, airPlay, sleep, lyrics, queue, more, shrink, animatedFull, thermal]),
     ];
 }

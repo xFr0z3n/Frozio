@@ -20,7 +20,9 @@ UIColor *FZRAccentColor(void) {
 
 NSString *FZRAccentLabel(void) {
     NSInteger rgb = FZChosenAccent();
-    return rgb == kDefaultAccent ? @"Redesign green" : [NSString stringWithFormat:@"#%06lX", (long)rgb];
+    if (rgb == kDefaultAccent) return @"Redesign green";
+    if (rgb == 0x1ED760) return @"Spotify green";
+    return [NSString stringWithFormat:@"#%06lX", (long)rgb];
 }
 
 static void FZStoreAccent(NSInteger rgb) {
@@ -43,7 +45,33 @@ static void FZStoreAccent(NSInteger rgb) {
 }
 @end
 
+static void pickCustomAccent(void);
+
+// Ready colours first (iOS's colour picker takes no saved colours from an app), then the full picker.
 void FZRPickAccent(void) {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Accent colour" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray<NSArray *> *presets = @[@[@"Spotify green", @0x1ED760], @[@"Redesign green", @(kDefaultAccent)], @[@"White", @0xFFFFFF]];
+    for (NSArray *preset in presets) {
+        NSInteger rgb = [preset[1] integerValue];
+        UIAlertAction *action = [UIAlertAction actionWithTitle:preset[0] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { FZStoreAccent(rgb); }];
+        UIGraphicsImageRenderer *swatch = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(22, 22)];
+        UIImage *dot = [[swatch imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [[UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0 green:((rgb >> 8) & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:1] setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(1, 1, 20, 20)] fill];
+        }] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        [action setValue:dot forKey:@"image"];
+        if (rgb == FZChosenAccent()) [action setValue:@YES forKey:@"checked"];
+        [sheet addAction:action];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Custom colour…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { pickCustomAccent(); }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    UIViewController *top = FZTopController();
+    sheet.popoverPresentationController.sourceView = top.view;
+    [top presentViewController:sheet animated:YES completion:nil];
+}
+
+static void pickCustomAccent(void) {
     static FZRAccentPicker *delegate;
     if (!delegate) delegate = [FZRAccentPicker new];
     UIColorPickerViewController *picker = [UIColorPickerViewController new];

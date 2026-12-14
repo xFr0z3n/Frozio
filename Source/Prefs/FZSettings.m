@@ -39,7 +39,12 @@ NSString *const FZSettingsKeyRedesign = @"fz.redesign";
         @"fz.redesign.circle.back": @YES,
         @"fz.redesign.circle.more": @YES,
         @"fz.redesign.circle.others": @YES,
-        @"fz.redesign.mini.download": @NO,
+        // The mini player as spoti.pw's (the user's screenshot): AirPlay, + and play/pause, nothing else.
+        @"fz.redesign.mini.download": @YES,
+        @"fz.redesign.mini.airplay": @YES,
+        @"fz.redesign.mini.next": @NO,
+        @"fz.redesign.mini.previous": @NO,
+        @"fz.redesign.mini.playPause": @YES,
         @"fz.redesign.mini.swipe": @NO,
         @"fz.redesign.player.airplay": @YES,
         @"fz.redesign.player.background": @2,
