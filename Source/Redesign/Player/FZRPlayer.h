@@ -17,6 +17,7 @@ extern NSString *const FZRKeyMiniPrevious;       // previous (off)
 extern NSString *const FZRKeyMiniNext;           // next (on)
 extern NSString *const FZRKeyMiniAirPlay;        // AirPlay (off)
 extern NSString *const FZRKeyMiniDownload;       // download (on), in place of chroma.pw's +
+extern NSString *const FZRKeyMiniDownloadInstead;   // "fz.redesign.mini.downloadInstead": Download in place of + (off)
 extern NSString *const FZRKeyMiniProgress;       // the progress line (on)
 extern NSString *const FZRKeyMiniRoundArtwork;   // a round cover (on, as chroma.pw's)
 extern NSString *const FZRKeyMiniSwipe;          // swipe the bar to change song (on)

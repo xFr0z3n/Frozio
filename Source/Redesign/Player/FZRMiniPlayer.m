@@ -24,7 +24,8 @@ NSString *const FZRKeyMiniPlayPause = @"fz.redesign.mini.playPause";
 NSString *const FZRKeyMiniPrevious = @"fz.redesign.mini.previous";
 NSString *const FZRKeyMiniNext = @"fz.redesign.mini.next";
 NSString *const FZRKeyMiniAirPlay = @"fz.redesign.mini.airplay";
-NSString *const FZRKeyMiniDownload = @"fz.redesign.mini.download";
+NSString *const FZRKeyMiniDownload = @"fz.redesign.mini.download";          // the button by play: + (on)
+NSString *const FZRKeyMiniDownloadInstead = @"fz.redesign.mini.downloadInstead";   // Download in place of + (off)
 NSString *const FZRKeyMiniProgress = @"fz.redesign.mini.progress";
 NSString *const FZRKeyMiniRoundArtwork = @"fz.redesign.mini.roundArtwork";
 NSString *const FZRKeyMiniSwipe = @"fz.redesign.mini.swipe";
@@ -157,7 +158,7 @@ static char kBarGlassKey;
     _airPlay = [AVRoutePickerView new];
     _airPlay.prioritizesVideoDevices = NO;
     [_content addSubview:_airPlay];
-    _download = [self button:@"arrow.down.circle" size:22 label:@"Download" action:@selector(download)];
+    _download = [self button:@"plus.circle" size:22 label:@"Add to Playlist" action:@selector(titleButton)];
     _previous = [self button:@"backward.fill" size:20 label:@"Previous" action:@selector(previous)];
     _next = [self button:@"forward.fill" size:20 label:@"Next" action:@selector(next)];
     _play = [self button:@"play.fill" size:24 label:@"Play" action:@selector(playPause)];
@@ -278,6 +279,10 @@ static char kBarGlassKey;
             });
         }
     }
+    // spoti.pw's + (Add to Playlist), or Download in its place.
+    BOOL downloadButton = FZHidden(FZRKeyMiniDownloadInstead);
+    [_download setSymbol:downloadButton ? @"arrow.down.circle" : @"plus.circle"];
+    _download.accessibilityLabel = downloadButton ? @"Download" : @"Add to Playlist";
     _download.hidden = !FZEnabled(FZRKeyMiniDownload);
     _previous.hidden = !FZHidden(FZRKeyMiniPrevious);
     _play.hidden = !FZEnabled(FZRKeyMiniPlayPause);
@@ -363,6 +368,18 @@ static char kBarGlassKey;
 - (void)swiped:(UISwipeGestureRecognizer *)swipe {
     if (!FZEnabled(FZRKeyMiniSwipe)) return;
     if (swipe.direction == UISwipeGestureRecognizerDirectionLeft) [self next]; else [self previous];
+}
+
+- (void)titleButton {
+    if (FZHidden(FZRKeyMiniDownloadInstead)) { [self download]; return; }
+    __weak typeof(self) weakSelf = self;
+    FZRNaviMusPlayerAction(self.tabs, self, @[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"], ^(BOOL ok, NSString *why) {
+        FZLog("player: mini player add to playlist → %d%@", ok, why ? [@" " stringByAppendingString:why] : @"");
+        if (ok || !weakSelf) return;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Couldn't add to a playlist" message:why preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [weakSelf.tabs presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 - (void)download {
