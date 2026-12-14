@@ -55,8 +55,8 @@ if [ -f "$NAMEFILE" ]; then
   NAME="$(head -n1 "$NAMEFILE")"
   /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$APP/Info.plist" 2>/dev/null || true
   /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $NAME" "$APP/Info.plist"
-  for strings in "$APP"/*.lproj/InfoPlist.strings; do
-    [ -f "$strings" ] && plutil -replace CFBundleDisplayName -string "$NAME" "$strings" 2>/dev/null || true
+  find "$APP" -maxdepth 2 -path '*.lproj/InfoPlist.strings' -print0 | while IFS= read -r -d '' strings; do
+    plutil -replace CFBundleDisplayName -string "$NAME" "$strings" 2>/dev/null || true
   done
   echo "display name: from $NAMEFILE"
 fi
