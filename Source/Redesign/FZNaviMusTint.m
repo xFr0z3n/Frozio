@@ -63,12 +63,15 @@ void FZSyncNaviMusTint(void) {
         NSString *version = [[NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"settingsMigrationVersion.json"]
                                                        encoding:NSUTF8StringEncoding error:nil]
                              stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![version isEqualToString:@"2"]) {
+        // A fresh install has no migration file until NaviMus migrates something; its settings are already version 2.
+        if (version.length && ![version isEqualToString:@"2"]) {
             FZLogError("tint: settingsMigrationVersion is %@, expected 2; file left untouched", version ?: @"<missing>");
             return;
         }
         NSMutableDictionary *settings = FZReadJSON(path);
-        if (!settings || !FZTintIsKnownShape(settings[kTintKey])) {
+        // A fresh install has no tint entry at all until the colour is changed in NaviMus (it then shows its default
+        // red; the user, after reinstalling): no entry is fine, it's set below.
+        if (!settings || (settings[kTintKey] && !FZTintIsKnownShape(settings[kTintKey]))) {
             FZLogError("tint: settings.json has an unexpected shape; file left untouched");
             return;
         }
@@ -77,7 +80,11 @@ void FZSyncNaviMusTint(void) {
             // Switch off: put NaviMus's own tint back if Frozio changed it earlier.
             NSMutableDictionary *backup = FZReadJSON(backupPath);
             if (!backup) return;
-            if (FZTintIsKnownShape(backup[kTintKey])) {
+            if ([backup[kTintKey] isKindOfClass:NSNull.class]) {
+                [settings removeObjectForKey:kTintKey];
+                settings[kDateKey] = @(NSDate.date.timeIntervalSinceReferenceDate);
+                if (FZWriteJSON(settings, path)) FZLog("tint: NaviMus's default tint back");
+            } else if (FZTintIsKnownShape(backup[kTintKey])) {
                 settings[kTintKey] = backup[kTintKey];
                 if (backup[kTintByAppearanceKey]) settings[kTintByAppearanceKey] = backup[kTintByAppearanceKey];
                 settings[kDateKey] = @(NSDate.date.timeIntervalSinceReferenceDate);
@@ -94,7 +101,7 @@ void FZSyncNaviMusTint(void) {
             return;
         }
         if (![fm fileExistsAtPath:backupPath]) {
-            NSDictionary *original = @{kTintKey: settings[kTintKey], kTintByAppearanceKey: settings[kTintByAppearanceKey] ?: @NO};
+            NSDictionary *original = @{kTintKey: settings[kTintKey] ?: NSNull.null, kTintByAppearanceKey: settings[kTintByAppearanceKey] ?: @NO};
             if (!FZWriteJSON(original, backupPath)) return; // no backup, no change
         }
         settings[kTintKey] = @{@"type": @"custom",

@@ -4,6 +4,7 @@
 #import <Metal/Metal.h>
 #import <simd/simd.h>
 #import <QuartzCore/QuartzCore.h>
+#import "Redesign/Kit/FZRThermal.h"
 #import "Redesign/Kit/FZRKawarp.h"
 #import "Redesign/Kit/FZRTokens.h"
 #import "Settings/Kit/FZModPage.h"
@@ -124,6 +125,7 @@ static NSString *const kShaders = @
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(thermalChanged) name:FZRThermalDidChangeNotification object:nil];
     _speed = _currentSpeed = 1.0;
     _warp = 1.0;
     _blurPasses = 8;
@@ -331,11 +333,17 @@ static NSString *const kShaders = @
     [self updateLink];
 }
 
+// The phone warmed up or cooled down: a new rate, or stopped (updateLink starts or stops the link as allowed).
+- (void)thermalChanged {
+    if (_link && FZRThermalFrames(30) > 0) _link.preferredFramesPerSecond = FZRThermalFrames(30);
+    [self updateLink];
+}
+
 - (void)updateLink {
-    BOOL run = _available && _hasImage && self.window && !self.hidden && (!_paused || _transitioning);
+    BOOL run = FZRThermalFrames(1) > 0 && _available && _hasImage && self.window && !self.hidden && (!_paused || _transitioning);
     if (run && !_link) {
         _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
-        _link.preferredFramesPerSecond = 30;
+        _link.preferredFramesPerSecond = FZRThermalFrames(30);
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         _lastFrame = 0;
     } else if (!run && _link) {

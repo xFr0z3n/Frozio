@@ -1,8 +1,10 @@
+#import <MediaPlayer/MediaPlayer.h>
 // See FZRQueue.h.
 #import <objc/message.h>
 #import "Redesign/Player/FZRQueue.h"
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
+#import "Core/FZRemote.h"
 
 NSNotificationName const FZRQueueDidChangeNotification = @"fz.redesign.queueDidChange";
 
@@ -54,7 +56,7 @@ NSDictionary<NSString *, id> *FZRNaviMusQueue(void) {
     NSDictionary *raw = ((NSDictionary *(*)(id, SEL, id))objc_msgSend)(bridge, sel, manager);
     NSMutableDictionary *queue = [NSMutableDictionary dictionary];
     NSDictionary *names = @{@"_currentQueueItem": @"current", @"_primaryQueue": @"next", @"_secondaryQueue": @"context",
-                            @"_continuousQueue": @"autoplay", @"_queueHistory": @"history"};
+                            @"_continuousQueue": @"autoplay", @"_queueHistory": @"history", @"_isShuffled": @"shuffled"};
     [raw enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
         if (names[key]) queue[names[key]] = value;
     }];
@@ -66,6 +68,15 @@ NSDictionary<NSString *, id> *FZRNaviMusQueue(void) {
     if (![summary isEqualToString:logged]) { FZLog("queue: %@", summary); logged = summary; }
 #endif
     return queue;
+}
+
+BOOL FZRNaviMusShuffleOff(void) {
+    NSNumber *shuffled = FZRNaviMusQueue()[@"shuffled"];
+    if (![shuffled isKindOfClass:NSNumber.class] || !shuffled.boolValue) return NO;
+    // NaviMus's own shuffle handler, as the lock screen's shuffle button reaches it (MediaRemote shuffle mode 1 = off).
+    BOOL ok = FZRemoteSendWithOptions(MPRemoteCommandCenter.sharedCommandCenter.changeShuffleModeCommand, @{@"kMRMediaRemoteOptionShuffleMode": @1});
+    FZLog("queue: NaviMus's shuffle was on, turned off → %d", ok);
+    return ok;
 }
 
 void FZRInstallQueue(void) {

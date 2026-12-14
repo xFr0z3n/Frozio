@@ -88,6 +88,9 @@ public final class FZNaviMus: NSObject {
                     result[label] = Mirror(reflecting: child.value).children.compactMap { song(of: $0.value) }
                 case "_currentQueueItem":
                     if let item = unwrap(child.value), let song = song(of: item) { result[label] = song }
+                case "_isShuffled":
+                    // NaviMus's shuffle (an @Observable's stored Bool), which it doesn't report to the system.
+                    if let on = child.value as? Bool { result[label] = on }
                 default:
                     break
                 }

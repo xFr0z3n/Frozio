@@ -1,5 +1,6 @@
 // Frozio entry point. The constructor evaluates the version gate; every module installs itself
 // only when the gate passes, and each checks its own setting and preconditions.
+#import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import "Redesign/Player/FZRAudioLevels.h"
 #import "Core/FZLog.h"
@@ -18,12 +19,12 @@
 #import "Redesign/Player/FZRPlayer.h"
 #import "Redesign/FZRLibrarySorts.h"
 void FZInstallCoverReuseFix(void);
-void FZInstallSnappy(void);
 extern NSString *const FZKeyCoverReuseFix;
 #import "Redesign/Data/FZServer.h"
 #import "Lyrics/FZLockScreenLyrics.h"
 #import "ArtistBlock/FZArtistBlock.h"
 #import "Core/FZRemote.h"
+#import "Redesign/FZRSnappy.h"
 
 __attribute__((constructor)) static void FrozioInit(void) {
     @autoreleasepool {
@@ -35,6 +36,10 @@ __attribute__((constructor)) static void FrozioInit(void) {
         if ([[FZSettings defaults] boolForKey:FZSettingsKeyCloudKitGuard]) FZInstallCloudKitGuard();
         // Before NaviMus reads its settings.json: apply (or undo) the accent as NaviMus's own tint.
         FZSyncNaviMusTint();
+        // Again whenever the app leaves the screen, so an accent picked now (or a settings file NaviMus only wrote on
+        // this first run) is NaviMus's tint from the next launch.
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil
+                                                         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { FZSyncNaviMusTint(); }];
         // The redesigned look: before any window or bar exists.
         FZRInstallAppLook();
         if (FZRRedesignActive()) {
@@ -61,7 +66,7 @@ __attribute__((constructor)) static void FrozioInit(void) {
         FZInstallLibrarySorts();    // Year and Favourites in NaviMus's album sort menu (reads its switch live)
         FZInstallAudioLevels();     // the music's levels for the visualizer and lyrics shaders
         FZInstallCoverReuseFix();   // NaviMus's grids keep a reused cell's old cover (reads its switch live)
-        FZInstallSnappy();          // "Snappy": every animation done within a frame (reads its switch live)
+        FZInstallSnappy();          // "Snappy": what opens and closes is done at once (reads its switch live)
         FZInstallPausedStatus();    // "stopped" to the server after a while paused (reads its choice live)
     }
 }

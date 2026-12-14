@@ -3,6 +3,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <objc/message.h>
 #import "Redesign/Player/FZRAnimatedCovers.h"
+#import "Redesign/Player/FZRQueue.h"
 #import "Redesign/Album/FZRAlbumPage.h"
 #import "Redesign/Data/FZServer.h"
 #import "Redesign/Kit/FZRTokens.h"
@@ -752,9 +753,15 @@ static NSString *string(id value) {
     _shuffleOn = NO;
     __weak typeof(self) weakSelf = self;
     NSString *kind = self.kind;
-    if (_playlist && FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Play"])) return;   // NaviMus's own Play on its page
-    FZRNaviMusPlay(kind, _albumID, ^(BOOL ok, NSString *why) {
-        [weakSelf report:[NSString stringWithFormat:@"play the %@", kind.lowercaseString] ok:ok why:why];
+    // Play plays in order from the first song (shuffle has its own button): NaviMus's shuffle goes off first.
+    BOOL wasShuffled = FZRNaviMusShuffleOff();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wasShuffled ? 0.25 : 0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        typeof(self) page = weakSelf;
+        if (!page) return;
+        if (page->_playlist && FZRActivateNaviMusControl(page->_naviMusPage, nil, @[@"Play"])) return;   // NaviMus's own Play on its page
+        FZRNaviMusPlay(kind, page->_albumID, ^(BOOL ok, NSString *why) {
+            [weakSelf report:[NSString stringWithFormat:@"play the %@", kind.lowercaseString] ok:ok why:why];
+        });
     });
 }
 
@@ -941,7 +948,11 @@ static NSString *string(id value) {
         attempt = nil;
         FZRNaviMusPlay(@"Song", songID, ^(BOOL ok, NSString *why) { [weakSelf report:@"play the song" ok:ok why:why]; });
     };
-    dispatch_async(dispatch_get_main_queue(), attempt);
+    // The song picked plays first and the album follows in order: NaviMus's shuffle, if on, goes off first (with it on,
+    // NaviMus started a random song and queued the album shuffled; the user, build 74).
+    BOOL wasShuffled = FZRNaviMusShuffleOff();
+    _shuffleOn = NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wasShuffled ? 0.25 : 0) * NSEC_PER_SEC)), dispatch_get_main_queue(), attempt);
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scroll {

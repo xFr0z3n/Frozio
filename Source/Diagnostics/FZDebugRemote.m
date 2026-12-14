@@ -552,10 +552,14 @@ static void crashed(int sig, siginfo_t *info, void *context) {
         snprintf(head, sizeof head, "signal %d at %p\n", sig, info ? info->si_addr : NULL);
         write(sCrashFD, head, strlen(head));
         ucontext_t *uc = context;
+#if defined(__arm64__)
         if (uc && uc->uc_mcontext) {
             writeFrame("pc", (void *)uc->uc_mcontext->__ss.__pc);
             writeFrame("lr", (void *)uc->uc_mcontext->__ss.__lr);
         }
+#else
+        (void)uc;   // the harness on an Intel Mac: the backtrace alone
+#endif
         void *frames[64];
         int n = backtrace(frames, 64);
         for (int i = 0; i < n; i++) writeFrame("bt", frames[i]);
