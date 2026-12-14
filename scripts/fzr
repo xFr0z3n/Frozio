@@ -21,7 +21,22 @@ Screen points: iPhone 13 is 390x844.
 import json, os, secrets, subprocess, sys, time, urllib.parse, urllib.request
 
 DEVICE = os.environ.get("FZ_DEVICE", "00008110-001128601A33801E")
-BUNDLE = "com.reillywilkinson.NaviMus"
+def _bundle():
+    # The app device-install.sh installs: a single-app profile gives it the profile's ID, else NaviMus's own.
+    if os.environ.get("FZ_BUNDLE"):
+        return os.environ["FZ_BUNDLE"]
+    profile = os.path.expanduser("~/Library/Application Support/FrozioSigning/device.mobileprovision")
+    try:
+        plist = subprocess.run(["security", "cms", "-D", "-i", profile], capture_output=True, text=True, timeout=10).stdout
+        import plistlib
+        app_id = plistlib.loads(plist.encode())["Entitlements"]["application-identifier"].split(".", 1)[1]
+        if app_id != "*":
+            return app_id
+    except Exception:
+        pass
+    return "com.reillywilkinson.NaviMus"
+
+BUNDLE = _bundle()
 PORT = 7357
 HOME = os.path.expanduser("~/Library/Application Support/FrozioSigning")
 TOKEN_FILE = os.path.join(HOME, "remote-token")
