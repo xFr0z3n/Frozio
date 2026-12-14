@@ -875,7 +875,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     _previous = [self button:@"backward.fill" size:kSkipGlyph label:@"Previous" action:@selector(previous)];
     _play = [self button:@"play.fill" size:44 label:@"Play" action:@selector(playPause)];
     _next = [self button:@"forward.fill" size:kSkipGlyph label:@"Next" action:@selector(next)];
-    _slot = [self button:@"stopwatch" size:kSmallGlyph label:@"Sleep timer" action:nil];
+    _slot = [self button:@"timer" size:kSmallGlyph label:@"Sleep timer" action:nil];
 
     _lyricsButton = [self button:@"quote.bubble" size:kSmallGlyph label:@"Lyrics" action:@selector(toggleLyrics)];
     _route = [AVRoutePickerView new];
@@ -995,7 +995,7 @@ static BOOL externalRoute(void) {
         [_slot addTarget:self action:@selector(cycleRepeat) forControlEvents:UIControlEventTouchUpInside];
         _slot.hidden = !FZEnabled(FZRKeyPlayerRepeat);
     } else {
-        [_slot setSymbol:@"stopwatch"];   // spoti.pw's: a stopwatch, the button on top
+        _slot.glyph.image = sleepTimerGlyph();   // spoti.pw's stopwatch, drawn as it is
         _slot.glyph.tintColor = sSleepTimer ? FZRAccent() : FZRPrimary();
         _slot.accessibilityLabel = @"Sleep timer";
         _slot.menu = sleepMenu();
@@ -1695,6 +1695,43 @@ static NSDictionary *currentSong(void) {
         FZLog("player: love → %d%@", ok, why ? [@" " stringByAppendingString:why] : @"");
         if (ok) [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
     });
+}
+
+// spoti.pw's sleep timer glyph (the user's screenshot, measured): a ring, a crown on a short stem above it, one hand
+// standing up from just above the middle. SF Symbols' stopwatch has a side button and a centre dot it doesn't have.
+static UIImage *sleepTimerGlyph(void) {
+    static UIImage *image;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        CGFloat side = 26, line = 1.9;
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)];
+        image = [[renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [UIColor.blackColor setStroke];
+            CGFloat r = 9.0, cx = side / 2, cy = side - r - line / 2 - 0.5;
+            UIBezierPath *ring = [UIBezierPath bezierPathWithArcCenter:CGPointMake(cx, cy) radius:r startAngle:0 endAngle:2 * M_PI clockwise:YES];
+            ring.lineWidth = line;
+            [ring stroke];
+            CGFloat top = cy - r;
+            UIBezierPath *stem = [UIBezierPath bezierPath];
+            [stem moveToPoint:CGPointMake(cx, top)];
+            [stem addLineToPoint:CGPointMake(cx, top - 3.4)];
+            stem.lineWidth = line;
+            [stem stroke];
+            UIBezierPath *crown = [UIBezierPath bezierPath];
+            [crown moveToPoint:CGPointMake(cx - 3.4, top - 4.2)];
+            [crown addLineToPoint:CGPointMake(cx + 3.4, top - 4.2)];
+            crown.lineWidth = line;
+            crown.lineCapStyle = kCGLineCapRound;
+            [crown stroke];
+            UIBezierPath *hand = [UIBezierPath bezierPath];
+            [hand moveToPoint:CGPointMake(cx, cy - 1.2)];
+            [hand addLineToPoint:CGPointMake(cx, cy - r * 0.62)];
+            hand.lineWidth = line;
+            hand.lineCapStyle = kCGLineCapRound;
+            [hand stroke];
+        }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    });
+    return image;
 }
 
 static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subtitle) {
