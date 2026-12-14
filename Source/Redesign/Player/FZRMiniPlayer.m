@@ -437,6 +437,18 @@ static void placeBar(UITabBarController *tabs) {
     BOOL active = FZRPlayerActive();
     BOOL playing = FZNowPlayingInfo() != nil;
     FZRMiniBar *bar = objc_getAssociatedObject(tabs, &kMiniBarKey);
+    // NaviMus hides its tab bar for a list in edit mode (a playlist's Edit) and puts its toolbar where its mini player
+    // was: nothing of NaviMus's is hidden then, and Frozio's bar steps aside. Hiding that toolbar crashed SwiftUI
+    // (device, build 80: Edit on a playlist).
+    UITabBar *tabBarNow = tabs.tabBar;
+    BOOL tabBarShown = tabBarNow.window && !tabBarNow.hidden && tabBarNow.alpha > 0.01 && !tabBarNow.isHidden
+        && CGRectGetMinY([tabBarNow convertRect:tabBarNow.bounds toView:tabs.view]) < tabs.view.bounds.size.height - 1;
+    if (!tabBarShown) {
+        if (!bar.hidden) FZLog("player: the tab bar is hidden (edit mode?): Frozio's bar steps aside, NaviMus's views are left alone");
+        bar.hidden = YES;
+        FZRSetNaviMusMiniHidden(tabs, NO);
+        return;
+    }
     if (!active || !playing) {
         bar.hidden = YES;
         if (!active) FZRSetNaviMusMiniHidden(tabs, NO);

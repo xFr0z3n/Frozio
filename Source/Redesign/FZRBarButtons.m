@@ -110,6 +110,23 @@ static BOOL holdsPicture(UIView *item) {
     return NO;
 }
 
+// Whether the item draws anything: SwiftUI keeps empty toolbar items around (an edit button not shown, a spacer),
+// and those got a glass circle with nothing in it (device, build 80: beside sort and beside ✓ on a playlist).
+static BOOL drawsSomething(UIView *item) {
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithArray:item.subviews];
+    while (queue.count) {
+        UIView *view = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if (view.hidden || view.alpha < 0.01 || [view isKindOfClass:UIVisualEffectView.class]) continue;
+        if ([NSStringFromClass(view.class) rangeOfString:@"MaskView"].location != NSNotFound) continue;
+        if ([view isKindOfClass:UIImageView.class]) { if (((UIImageView *)view).image && view.bounds.size.width >= 4) return YES; continue; }
+        if ([view isKindOfClass:UILabel.class]) { if (((UILabel *)view).text.length) return YES; continue; }
+        if (!view.subviews.count && view.bounds.size.width >= 4 && view.bounds.size.height >= 4) return YES;
+        [queue addObjectsFromArray:view.subviews];
+    }
+    return NO;
+}
+
 static BOOL isFrozioBar(UINavigationBar *bar) {
     id delegate = bar.delegate;
     UIViewController *top = [delegate isKindOfClass:UINavigationController.class] ? ((UINavigationController *)delegate).topViewController : nil;
@@ -243,7 +260,7 @@ static void styleBar(UINavigationBar *bar) {
         for (NSUInteger i = 0; i < group.count; i++) {
             UIView *item = group[i];
             FZRBarRole role = (FZRBarRole)roles[i].integerValue;
-            BOOL circled = glass && circleFor(role);
+            BOOL circled = glass && circleFor(role) && (role == FZRBarRoleBack || drawsSomething(item));
             // Back is always a circle round its chevron; a word ("Edit") gets a capsule.
             CGFloat side = role == FZRBarRoleBack ? kCircle : MAX(kCircle, item.bounds.size.width > 60 ? item.bounds.size.width + 12 : kCircle);
             if (role == FZRBarRoleBack) {
