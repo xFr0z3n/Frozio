@@ -56,8 +56,22 @@ void FZSyncNaviMusTint(void) {
         NSFileManager *fm = NSFileManager.defaultManager;
         BOOL on = [[FZSettings defaults] boolForKey:FZSettingsKeyAccentInNaviMus];
 
-        if (!path || ![fm fileExistsAtPath:path]) {
-            FZLog("tint: no NaviMus settings.json yet (first launch?); nothing to do");
+        if (!path) return;
+        if (![fm fileExistsAtPath:path]) {
+            // A fresh install: NaviMus writes its settings only once something is changed in it, so until then it
+            // shows its default red (the user, build 79). A file holding just the tint is written before NaviMus
+            // reads it; NaviMus keeps its defaults for the rest and writes them out itself later.
+            CGFloat r = 0, g = 0, b = 0, a = 1;
+            if (!on || ![FZRAccentColor() getRed:&r green:&g blue:&b alpha:&a]) {
+                FZLog("tint: no NaviMus settings.json yet; %@", on ? @"no accent colour" : @"switch off");
+                return;
+            }
+            [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+            NSDictionary *fresh = @{kTintKey: @{@"type": @"custom", @"color": @{@"red": @(r), @"green": @(g), @"blue": @(b), @"opacity": @1}},
+                                    kTintByAppearanceKey: @NO,
+                                    kDateKey: @(NSDate.date.timeIntervalSinceReferenceDate)};
+            FZWriteJSON(@{kTintKey: NSNull.null, kTintByAppearanceKey: @NO}, backupPath);   // "NaviMus's own" = its default
+            if (FZWriteJSON(fresh, path)) FZLog("tint: NaviMus settings.json written with the accent %@ (fresh install)", FZRAccentLabel());
             return;
         }
         NSString *version = [[NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"settingsMigrationVersion.json"]
