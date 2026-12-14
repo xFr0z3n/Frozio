@@ -35,17 +35,20 @@ NSString *const FZSettingsKeyRedesign = @"fz.redesign";
         @"fz.artistBlock": @NO,
         @"fz.library.albums.yearNewestFirst": @NO,
         @"fz.redesign.accent": @512767,
-        @"fz.redesign.circle.actions": @NO,
-        @"fz.redesign.circle.back": @YES,
+        @"fz.redesign.circle.actions": @YES,
+        @"fz.redesign.circle.back": @NO,
         @"fz.redesign.circle.more": @YES,
         @"fz.redesign.circle.others": @YES,
         @"fz.redesign.mini.download": @NO,
         @"fz.redesign.mini.swipe": @NO,
-        @"fz.redesign.player.airplay": @NO,
+        @"fz.redesign.player.airplay": @YES,
         @"fz.redesign.player.background": @2,
         @"fz.redesign.player.download": @NO,
-        @"fz.redesign.player.rightSlot": @1,
+        @"fz.redesign.player.rightSlot": @0,
         @"fz.redesign.player.sleep": @YES,
+        // Build 75: the player and album page look as spoti.pw's / taurus's by default (the user's screenshots): the
+        // sleep timer right of next, AirPlay in the bottom row, + beside the title, bare back chevrons, circles behind
+        // the album's shuffle and +.
         // The cover stays its size on pause (the user, 2026-11-15: it zoomed in and out).
         @"fz.redesign.player.shrink": @NO,
     }];

@@ -3,6 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <simd/simd.h>
 #import <CoreMotion/CoreMotion.h>
+#import "Redesign/Kit/FZRThermal.h"
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Kit/FZRPalette.h"
 #import "Redesign/Player/FZRAudioLevels.h"
@@ -209,6 +210,7 @@ static void useMotion(BOOL use) {
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(thermalChanged) name:FZRThermalDidChangeNotification object:nil];
     _intensity = 1;
     _dim = 1;
     _coverRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
@@ -316,12 +318,18 @@ static simd_float4 lifted(UIColor *color, CGFloat minBrightness) {
     layer.drawableSize = CGSizeMake(MAX(1, self.bounds.size.width * scale), MAX(1, self.bounds.size.height * scale));
 }
 
+// The phone warmed up or cooled down: a new rate, or stopped (updateLink starts or stops the link as allowed).
+- (void)thermalChanged {
+    if (_link && FZRThermalFrames(60) > 0) _link.preferredFramesPerSecond = FZRThermalFrames(60);
+    [self updateLink];
+}
+
 - (void)updateLink {
-    BOOL run = _available && self.window && !self.hidden && !_paused;
+    BOOL run = FZRThermalFrames(1) > 0 && _available && self.window && !self.hidden && !_paused;
     if (run && !_link) {
         if (_tilts) useMotion(YES);
         _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
-        _link.preferredFramesPerSecond = 60;
+        _link.preferredFramesPerSecond = FZRThermalFrames(60);
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         _lastFrame = 0;
     } else if (!run && _link) {

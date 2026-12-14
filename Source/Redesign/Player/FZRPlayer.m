@@ -27,6 +27,8 @@
 #import "Redesign/Player/FZRAnimatedCovers.h"
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Player/FZRLyricsStyle.h"
+#import "Redesign/FZRSnappy.h"
+#import "Redesign/Kit/FZRThermal.h"
 #import "Prefs/FZSettings.h"
 #import "Settings/Kit/FZModPage.h"
 #import "Settings/Kit/FZKitCore.h"
@@ -852,7 +854,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     _explicitBadge.backgroundColor = FZRTertiary();
     _explicitBadge.layer.cornerRadius = 3;
     _explicitBadge.layer.masksToBounds = YES;
-    _download = [self button:@"arrow.down.circle" size:30 label:@"Download" action:@selector(download)];
+    _download = [self button:@"plus.circle" size:30 label:@"Add to Playlist" action:@selector(titleButton)];
 
     _scrubber = [FZRScrubber new];
     [_scrubber addTarget:self action:@selector(scrubbing) forControlEvents:UIControlEventValueChanged];
@@ -936,7 +938,10 @@ static BOOL externalRoute(void) {
     NSString *song = FZNowPlayingSongID() ?: _title.text;
     // The check after a download stays with that song.
     BOOL downloaded = _downloadedSong && [song isEqualToString:_downloadedSong];
-    [_download setSymbol:downloaded ? @"checkmark.circle.fill" : @"arrow.down.circle"];
+    // Beside the title: spoti.pw's + (Add to Playlist, the default), or Download.
+    BOOL downloadButton = FZHidden(FZRKeyPlayerDownload);
+    [_download setSymbol:downloadButton ? (downloaded ? @"checkmark.circle.fill" : @"arrow.down.circle") : @"plus.circle"];
+    _download.accessibilityLabel = downloadButton ? @"Download" : @"Add to Playlist";
     _download.glyph.tintColor = downloaded ? FZRAccent() : FZRPrimary();
     if (![song isEqualToString:_coverSong] || !_cover.image) {
         UIImage *image = FZNowPlayingArtwork(CGSizeMake(600, 600));
@@ -1002,10 +1007,10 @@ static BOOL externalRoute(void) {
     _route.tintColor = externalRoute() ? FZRAccent() : FZRPrimary();
     _route.activeTintColor = FZRAccent();
     _more.menu = [self moreMenu];
-    _close.circled = FZEnabled(FZRKeyCircleBack);
+    _close.circled = YES;   // spoti.pw's ⌄ always sits in its circle (bar backs follow "Circle behind back")
     _more.circled = FZEnabled(FZRKeyCircleMore);
 
-    _download.hidden = !FZEnabled(FZRKeyPlayerDownload);
+    _download.hidden = NO;
     _shuffle.hidden = !FZEnabled(FZRKeyPlayerShuffle);
     _shuffleDot.hidden = _shuffleDot.hidden || _shuffle.hidden;
     _route.hidden = !FZEnabled(FZRKeyPlayerAirPlay);
@@ -1013,9 +1018,24 @@ static BOOL externalRoute(void) {
     _queue.hidden = !FZEnabled(FZRKeyPlayerQueue);
     _more.hidden = !FZEnabled(FZRKeyPlayerMore);
     _elapsed.hidden = _remaining.hidden = !FZEnabled(FZRKeyPlayerTimes);
+    [self updateSkipButtons];
     [self tick];
     [self.view setNeedsLayout];
     [self showPaused:!playing animated:self.view.window != nil];
+}
+
+// As spoti.pw and taurus show them: previous greyed on the queue's first song, next on its last (unless repeating).
+- (void)updateSkipButtons {
+    NSDictionary *queue = FZRNaviMusQueue();
+    BOOL known = queue[@"current"] != nil;
+    NSUInteger before = [queue[@"history"] isKindOfClass:NSArray.class] ? [queue[@"history"] count] : 0, after = 0;
+    for (NSString *part in @[@"next", @"context", @"autoplay"]) after += [queue[part] isKindOfClass:NSArray.class] ? [queue[part] count] : 0;
+    BOOL repeating = _repeatMode != 0;
+    BOOL canBack = !known || repeating || before > 0, canNext = !known || repeating || after > 0;
+    _previous.enabled = canBack;
+    _next.enabled = canNext;
+    _previous.alpha = canBack ? 1 : 0.35;
+    _next.alpha = canNext ? 1 : 0.35;
 }
 
 - (void)tick {
@@ -1190,6 +1210,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 // Cover, lyrics or queue: the cover moves into the thumbnail and back on the layout spring, the title with it, and
 // the lines or the list come up from just under full size (taurus PlayerLyrics.x: in 0.30 s after 0.12 s, out 0.16 s).
 - (void)setLyricsOpen:(BOOL)lyrics queueOpen:(BOOL)queue {
+    FZSnappyBurst();
     BOOL wasCompact = _lyricsOpen || _queueOpen;
     _lyricsOpen = lyrics;
     _queueOpen = queue;
@@ -1228,6 +1249,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 }
 
 - (void)queueChanged {
+    [self updateSkipButtons];
     if (_queueOpen) [_queueList reload]; else [FZRQueueView prefetch];
 }
 
@@ -1608,6 +1630,11 @@ static NSDictionary *currentSong(void) {
 // NaviMus's queue, in Frozio's player (as NaviMus's player shows it: the cover up top, the list above the bar).
 - (void)openQueue { [self setLyricsOpen:NO queueOpen:!_queueOpen]; }
 
+- (void)titleButton {
+    if (FZHidden(FZRKeyPlayerDownload)) { [self download]; return; }
+    [self naviMusSongAction:@[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"] what:@"Add to playlist" dismissFirst:YES];
+}
+
 - (void)download {
     UITabBarController *tabs = FZRPlayerTabs();
     __weak typeof(self) weakSelf = self;
@@ -1796,7 +1823,7 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *fluidLook = FZWithSymbol(FZPageRow(@"Fluid artwork", ^UIViewController *{ return FZRFluidOptionsPage(); }), @"drop");
     fluidLook.subtitle = @"Preset, speed, warp, grain, blur, saturation, brightness.";
     FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"chroma.pw has the sleep timer there.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
-    FZModRow *download = FZWithSymbol(FZSwitchRow(@"Download", @"In place of chroma.pw's +.", FZRKeyPlayerDownload), @"arrow.down.circle");
+    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of spoti.pw's + (Add to Playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle", nil, FZRKeyPlayerShuffle), @"shuffle");
     FZModRow *repeat = FZWithSymbol(FZSwitchRow(@"Repeat", nil, FZRKeyPlayerRepeat), @"repeat");
     FZModRow *times = FZWithSymbol(FZSwitchRow(@"Elapsed and remaining", nil, FZRKeyPlayerTimes), @"clock");
@@ -1806,10 +1833,11 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *queue = FZWithSymbol(FZSwitchRow(@"Queue", @"NaviMus's queue, in this player.", FZRKeyPlayerQueue), @"list.bullet");
     FZModRow *more = FZWithSymbol(FZSwitchRow(@"⋯ menu", nil, FZRKeyPlayerMore), @"ellipsis.circle");
     FZModRow *shrink = FZWithSymbol(FZSwitchRow(@"Smaller cover while paused", nil, FZRKeyPlayerShrink), @"arrow.down.right.and.arrow.up.left");
+    FZModRow *thermal = FZWithSymbol(FZSwitchRow(@"Slow down when the phone is warm", @"Fluid artwork and the Visualizer draw less often when the phone gets warm, and stop when it's hot. Off keeps them at full speed.", FZRKeyThermal), @"thermometer.medium");
     FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", kAnimatedFullScreenKey), @"arrow.up.left.and.arrow.down.right");
     return @[
         FZNotedSection(@"Rebuilt player", @[rebuilt], @"Applies right away."),
         FZSection(@"Mini player", @[miniPlay, miniPrevious, miniNext, miniAirPlay, miniDownload, miniProgress, miniRound, miniSwipe]),
-        FZSection(@"Player", @[background, fluidLook, slot, context, download, shuffle, repeat, times, airPlay, sleep, lyrics, queue, more, shrink, animatedFull]),
+        FZSection(@"Player", @[background, fluidLook, slot, context, download, shuffle, repeat, times, airPlay, sleep, lyrics, queue, more, shrink, animatedFull, thermal]),
     ];
 }

@@ -38,6 +38,16 @@ echo "profile expires: $EXP"
 
 unzip -q "$IPA" -d "$WORK/x"
 APP="$(ls -d "$WORK"/x/Payload/*.app | head -n1)"
+# A profile for one explicit app ID (KamoHacks, 2026-12): the app takes that bundle ID, so it installs as its own
+# app beside any NaviMus signed elsewhere. A wildcard profile keeps NaviMus's own ID.
+APPID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$WORK/profile.plist")"
+BUNDLE="${APPID#*.}"
+if [ "$BUNDLE" != "*" ] && [ -n "$BUNDLE" ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE" "$APP/Info.plist"
+  # Extensions follow as <bundle>.<name>; a single-app profile can't sign them, so they're left out.
+  rm -rf "$APP/PlugIns" "$APP/Extensions" "$APP/Watch"
+  echo "bundle id: $BUNDLE (profile is for one app)"
+fi
 cp "$PROFILE" "$APP/embedded.mobileprovision"
 rm -rf "$APP/_CodeSignature"
 
