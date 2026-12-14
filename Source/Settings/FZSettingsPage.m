@@ -295,7 +295,7 @@ UIViewController *FZMakeSettingsPage(void) {
     pages.subtitle = @"Buttons, circles and lines of the rebuilt pages.";
     pages.symbol = @"slider.horizontal.3";
 
-    FZModRow *snappy = FZWithSymbol(FZHideRow(@"Snappy", @"Pages, menus, sheets and the player open and close at once. Everything else keeps its pace.", @"fz.snappy"), @"bolt");
+    FZModRow *snappy = FZWithSymbol(FZHideRow(@"Snappy", @"Pages, menus, sheets and the player open and close twice as fast. Everything else keeps its pace.", @"fz.snappy"), @"bolt");
     NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, pages, accent, resetAccent, inNaviMus, snappy, nil];
 #ifdef FROZIO_ICON_PICKER
     // Hidden: setAlternateIconName fails with NSOSStatusErrorDomain -54 on the user's re-signed

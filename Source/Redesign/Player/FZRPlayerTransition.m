@@ -82,6 +82,9 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     if (miniShown) mini.alpha = self.presenting ? 1 : 0;
     BOOL presenting = self.presenting;
     NSTimeInterval duration = [self transitionDuration:context];
+    // The user saw no animation on device (build 75) with Snappy off: what ran, and at what speed.
+    FZLog("player transition: %@ mini %d flyer %d, window speed %.1f, container %@", presenting ? @"open" : @"close", miniShown, flyer != nil,
+          container.window.layer.speed, NSStringFromCGRect(container.bounds));
     UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:duration dampingRatio:presenting ? 0.86 : 1 animations:^{
         window.frame = presenting ? large : small;
         window.layer.cornerRadius = presenting ? screenRadius : miniRadius;
