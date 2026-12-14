@@ -13,6 +13,10 @@ typedef struct {
 // Verified in Phase 0: `ipsw macho info` cmd 010 and Info.plist (docs/CLASSES.md).
 static const FZKnownBuild kFZKnownBuilds[] = {
     { "1.6.1", "173", "EF406BF6-6FAE-3B23-BA21-963FFBF19DB8" },
+    // 1.6.2 (2026-12): against 1.6.1 only LoudnessStore / LoudnessAnalysisQueue are new and a few fields Frozio doesn't
+    // read changed (_mode → _storedMode, _isSeeking, _estimateWordTiming); every class, field, intent and settings
+    // key Frozio uses is unchanged (strings of both binaries compared).
+    { "1.6.2", "178", "553B24F5-8316-32D4-BD85-58412C3D7B7E" },
 };
 
 static NSString *FZMainExecutableUUID(void) {
