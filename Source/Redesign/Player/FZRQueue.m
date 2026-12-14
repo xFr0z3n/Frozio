@@ -48,6 +48,38 @@ static void fz_addObserver(NSNotificationCenter *self, SEL _cmd, id observer, SE
     if (sManagerClass && observer && [observer isKindOfClass:sManagerClass]) remember(observer, "addObserver");
 }
 
+// Where the playing song is in what was started (an album, a playlist, a search): NaviMus's queue items don't say
+// where they came from, and its history keeps everything played before, so Frozio follows the song changes: the
+// song that was next is a step forward, one from the history a step back, anything else a new start.
+static NSString *sTrackedSong;
+static NSInteger sPosition;
+static NSSet<NSString *> *sAhead, *sBehind;
+
+static NSSet<NSString *> *idsIn(NSDictionary *queue, NSArray<NSString *> *parts) {
+    NSMutableSet *ids = [NSMutableSet set];
+    for (NSString *part in parts) {
+        for (NSDictionary *song in [queue[part] isKindOfClass:NSArray.class] ? queue[part] : @[]) {
+            if ([song isKindOfClass:NSDictionary.class] && song[@"id"]) [ids addObject:song[@"id"]];
+        }
+    }
+    return ids;
+}
+
+static void trackPosition(NSDictionary *queue) {
+    NSString *current = [queue[@"current"] isKindOfClass:NSDictionary.class] ? queue[@"current"][@"id"] : nil;
+    if (!current) return;
+    if (![current isEqualToString:sTrackedSong]) {
+        if (sTrackedSong && [sAhead containsObject:current]) sPosition++;
+        else if (sTrackedSong && [sBehind containsObject:current]) sPosition = MAX(0, sPosition - 1);
+        else sPosition = 0;
+        sTrackedSong = current;
+    }
+    sAhead = idsIn(queue, @[@"next", @"context", @"autoplay"]);
+    sBehind = idsIn(queue, @[@"history"]);
+}
+
+NSInteger FZRNaviMusQueuePosition(void) { return sPosition; }
+
 NSDictionary<NSString *, id> *FZRNaviMusQueue(void) {
     id manager = sManager;
     Class bridge = NSClassFromString(@"FZNaviMus");
@@ -60,6 +92,7 @@ NSDictionary<NSString *, id> *FZRNaviMusQueue(void) {
     [raw enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
         if (names[key]) queue[names[key]] = value;
     }];
+    trackPosition(queue);
 #ifdef FROZIO_DEBUG
     static NSString *logged;
     NSString *summary = [NSString stringWithFormat:@"next %lu, context %lu, autoplay %lu, history %lu, current %@",

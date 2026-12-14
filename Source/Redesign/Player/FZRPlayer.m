@@ -19,6 +19,7 @@
 #import "Redesign/Kit/FZRKawarp.h"
 #import "Redesign/Player/FZRQueue.h"
 #import "Redesign/Data/FZServer.h"
+#import "Redesign/Data/FZRExplicit.h"
 #import "Redesign/FZRNaviMusControls.h"
 #import "Redesign/Kit/FZRRoundButton.h"
 #import "Redesign/Album/FZRAlbumPage.h"
@@ -1032,23 +1033,27 @@ static BOOL externalRoute(void) {
 }
 
 - (BOOL)songIsExplicit:(NSString *)songID {
-    static NSMutableDictionary<NSString *, NSNumber *> *known;
-    static NSMutableSet<NSString *> *asking;
     if (!songID.length) return NO;
-    if (!known) { known = [NSMutableDictionary dictionary]; asking = [NSMutableSet set]; }
-    NSNumber *answer = known[songID];
-    if (answer) return answer.boolValue;
-    if (![asking containsObject:songID] && FZServerReady()) {
-        [asking addObject:songID];
-        __weak typeof(self) weakSelf = self;
-        FZServerGet(@"getSong", @{@"id": songID}, ^(NSDictionary *response, NSError *error) {
-            [asking removeObject:songID];
-            NSDictionary *song = [response[@"song"] isKindOfClass:NSDictionary.class] ? response[@"song"] : nil;
-            if (!song) return;
-            known[songID] = @([string(song[@"explicitStatus"]) isEqualToString:@"explicit"]);
-            if (known[songID].boolValue && [songID isEqualToString:FZNowPlayingSongID()]) [weakSelf refresh];
+    NSNumber *known = FZRExplicitKnown(songID);
+    if (known) return known.boolValue;
+    static NSMutableSet<NSString *> *asked;
+    if (!asked) asked = [NSMutableSet set];
+    if ([asked containsObject:songID]) return NO;
+    [asked addObject:songID];
+    NSDictionary *info = FZNowPlayingInfo();
+    NSString *title = string(info[MPMediaItemPropertyTitle]), *artist = string(info[MPMediaItemPropertyArtist]);
+    __weak typeof(self) weakSelf = self;
+    void (^decide)(NSString *) = ^(NSString *serverStatus) {
+        FZRExplicitForSong(songID, title, artist, serverStatus, ^(BOOL explicit) {
+            if (explicit && [songID isEqualToString:FZNowPlayingSongID()]) [weakSelf refresh];
         });
-    }
+    };
+    // The server's own answer first (NaviMus's Now Playing doesn't carry it), else Apple's catalogue.
+    if (!FZServerReady()) { decide(nil); return NO; }
+    FZServerGet(@"getSong", @{@"id": songID}, ^(NSDictionary *response, NSError *error) {
+        NSDictionary *song = [response[@"song"] isKindOfClass:NSDictionary.class] ? response[@"song"] : nil;
+        decide(string(song[@"explicitStatus"]));
+    });
     return NO;
 }
 
@@ -1056,14 +1061,16 @@ static BOOL externalRoute(void) {
 - (void)updateSkipButtons {
     NSDictionary *queue = FZRNaviMusQueue();
     BOOL known = queue[@"current"] != nil;
-    NSUInteger before = [queue[@"history"] isKindOfClass:NSArray.class] ? [queue[@"history"] count] : 0, after = 0;
-    for (NSString *part in @[@"next", @"context", @"autoplay"]) after += [queue[part] isKindOfClass:NSArray.class] ? [queue[part] count] : 0;
+    // Previous: greyed on the first song of what was started (NaviMus's history keeps older plays, so it can't say).
+    // Next: greyed on its last song, when nothing added or left of it follows (autoplay may still go on: tappable).
+    NSUInteger ahead = 0, autoplay = [queue[@"autoplay"] isKindOfClass:NSArray.class] ? [queue[@"autoplay"] count] : 0;
+    for (NSString *part in @[@"next", @"context"]) ahead += [queue[part] isKindOfClass:NSArray.class] ? [queue[part] count] : 0;
     BOOL repeating = _repeatMode != 0;
-    BOOL canBack = !known || repeating || before > 0, canNext = !known || repeating || after > 0;
+    BOOL canBack = !known || repeating || FZRNaviMusQueuePosition() > 0, nextLit = !known || repeating || ahead > 0;
     _previous.enabled = canBack;
-    _next.enabled = canNext;
+    _next.enabled = nextLit || autoplay > 0;
     _previous.alpha = canBack ? 1 : 0.35;
-    _next.alpha = canNext ? 1 : 0.35;
+    _next.alpha = nextLit ? 1 : 0.35;
 }
 
 - (void)tick {

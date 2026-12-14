@@ -13,6 +13,8 @@ extern NSNotificationName const FZRQueueDidChangeNotification;
 NSDictionary<NSString *, id> *FZRNaviMusQueue(void);
 /// Turns NaviMus's shuffle off when it's on (its "shuffled" key), so what's played next goes in order. YES if it was on.
 BOOL FZRNaviMusShuffleOff(void);
+/// The playing song's place in what was started (0 = its first song), followed from the song changes.
+NSInteger FZRNaviMusQueuePosition(void);
 
 /// Installs the hooks that find NaviMus's AudioManager. Call before NaviMus's main().
 void FZRInstallQueue(void);
