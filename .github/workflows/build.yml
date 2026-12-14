@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ipa_url:
-        description: "Direct URL to the decrypted NaviMus 1.6.1 IPA (leave empty to use ipa_asset)"
+        description: "Direct URL to the decrypted NaviMus IPA, 1.6.2 or 1.6.1 (leave empty to use ipa_asset)"
         required: false
         default: ""
         type: string
@@ -16,7 +16,7 @@ on:
       ipa_asset:
         description: "Asset name in this repo's DRAFT release named 'ipa-source' (used when ipa_url is empty)"
         required: false
-        default: "com.reillywilkinson.NaviMus-1.6.1-eeveedecrypter.ipa"
+        default: "com.reillywilkinson.NaviMus-1.6.2-eeveedecrypter.ipa"
         type: string
       debug:
         description: "Debug build (FROZIO_DEBUG=1: os_log logger compiled in)"
@@ -140,7 +140,7 @@ jobs:
           BID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
           echo "app=$APP exe=$EXE version=$VER build=$BLD bundle=$BID"
           [ "$BID" = "$BUNDLE_ID" ] || { echo "::error::Unexpected bundle ID $BID"; exit 1; }
-          [ "$VER" = "1.6.1" ] && [ "$BLD" = "173" ] || echo "::warning::NaviMus $VER ($BLD) is not the verified 1.6.1 (173); Frozio's version gate will keep it inert."
+          case "$VER/$BLD" in 1.6.1/173|1.6.2/178) ;; *) echo "::warning::NaviMus $VER ($BLD) is not a verified build (1.6.1 (173), 1.6.2 (178)); Frozio's version gate will keep it inert." ;; esac
           CRYPTID="$(otool -l "$APP/$EXE" | grep -A6 LC_ENCRYPTION_INFO | awk '/cryptid/{print $2; exit}')"
           echo "cryptid=${CRYPTID:-none}"
           [ "${CRYPTID:-0}" = "0" ] || { echo "::error::IPA is encrypted (cryptid=$CRYPTID); a decrypted IPA is required"; exit 1; }
