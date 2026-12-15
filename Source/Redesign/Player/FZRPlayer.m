@@ -1915,93 +1915,32 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     return NO;
 }
 
-// While the finger pulls down, the player shrinks toward the mini bar through the same rounded window the close
-// animation uses (it went down like a page before; the user, build 85), and the close goes on from there.
-- (void)shrinkTowardMini:(CGFloat)y {
-    UIView *view = self.view;
-    UIView *clip = view.superview.tag == FZRPlayerClipTag ? view.superview : nil;
-    UIView *container = clip ? clip.superview : view.superview;
-    if (!container) return;
-    CGRect full = container.bounds;
-    if (!clip) {
-        clip = [UIView new];
-        clip.tag = FZRPlayerClipTag;
-        clip.clipsToBounds = YES;
-        clip.autoresizesSubviews = NO;   // the player keeps its size while the clip changes
-        clip.layer.cornerCurve = kCACornerCurveContinuous;
-        clip.frame = full;
-        [container insertSubview:clip aboveSubview:view];
-        [clip addSubview:view];
-        view.transform = CGAffineTransformIdentity;
-        view.frame = full;
-    }
-    UIView *mini = FZRPlayerMiniBar();
-    BOOL miniShown = mini.window && !mini.hidden;
-    CGRect small = miniShown ? [mini convertRect:mini.bounds toView:container]
-                             : CGRectMake(8, full.size.height - 150, full.size.width - 16, 56);
-    CGFloat p = MIN(1, y / (full.size.height * 0.75));
-    CGFloat shown = p * 0.55;   // never all the way: the rest is the close animation's
-    CGRect frame = CGRectMake(full.origin.x + (small.origin.x - full.origin.x) * shown,
-                              full.origin.y + (small.origin.y - full.origin.y) * shown,
-                              full.size.width + (small.size.width - full.size.width) * shown,
-                              full.size.height + (small.size.height - full.size.height) * shown);
-    clip.frame = frame;
-    clip.layer.cornerRadius = 44 * MIN(1, p * 4);
-    view.frame = CGRectOffset(full, -frame.origin.x, -frame.origin.y);
-}
-
-// Back to the whole screen when the swipe doesn't close the player.
-- (void)growBack {
-    UIView *view = self.view;
-    UIView *clip = view.superview.tag == FZRPlayerClipTag ? view.superview : nil;
-    if (!clip) return;
-    CGRect full = clip.superview.bounds;
-    CGRect from = clip.frame, viewFrom = view.frame;
-    CGFloat radius = clip.layer.cornerRadius;
-    // Core Animation: UIKit's animations ran ~60 ms on the user's phone (see FZRPlayerTransition.m).
-    CAMediaTimingFunction *curve = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.25 :1];
-    void (^move)(CALayer *, NSString *, id, id) = ^(CALayer *layer, NSString *key, id a, id b) {
-        CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
-        animation.fromValue = a;
-        animation.toValue = b;
-        animation.duration = 0.35;
-        animation.timingFunction = curve;
-        [layer addAnimation:animation forKey:[@"fz." stringByAppendingString:key]];
-    };
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    [CATransaction setCompletionBlock:^{
-        if (view.superview != clip) return;
-        [clip.superview insertSubview:view aboveSubview:clip];
-        view.frame = full;
-        [clip removeFromSuperview];
-    }];
-    clip.frame = full;
-    clip.layer.cornerRadius = 0;
-    view.frame = full;
-    move(clip.layer, @"position", [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(from), CGRectGetMidY(from))],
-         [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(full), CGRectGetMidY(full))]);
-    move(clip.layer, @"bounds.size", [NSValue valueWithCGSize:from.size], [NSValue valueWithCGSize:full.size]);
-    move(clip.layer, @"cornerRadius", @(radius), @0);
-    move(view.layer, @"position", [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(viewFrom), CGRectGetMidY(viewFrom))],
-         [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(full), CGRectGetMidY(full))]);
-    [CATransaction commit];
+// A swipe down takes the player toward the mini bar with the finger, as the close animation does (it went down like
+// a page before; the user, builds 85 to 87); let go, it either closes from there or comes back up.
+- (CGFloat)swipeProgress:(CGFloat)y {
+    // The player stays under the finger.
+    return MAX(0, MIN(1, y / MAX(1, [FZRPlayerMorph morphFor:self].travel)));
 }
 
 - (void)dragged:(UIPanGestureRecognizer *)pan {
-    CGFloat y = MAX(0, [pan translationInView:self.view].y);
+    CGFloat y = MAX(0, [pan translationInView:self.view.superview].y);
     switch (pan.state) {
         case UIGestureRecognizerStateBegan:
         case UIGestureRecognizerStateChanged:
-            [self shrinkTowardMini:y];
+            [[FZRPlayerMorph morphFor:self] setProgress:[self swipeProgress:y]];
             break;
         case UIGestureRecognizerStateEnded:
         case UIGestureRecognizerStateCancelled: {
-            CGFloat velocity = [pan velocityInView:self.view].y;
+            CGFloat velocity = [pan velocityInView:self.view.superview].y;
             if (pan.state == UIGestureRecognizerStateEnded && (y > 140 || velocity > 900)) {
-                [self dismissViewControllerAnimated:YES completion:nil];
+                [self dismissViewControllerAnimated:YES completion:nil];   // the close goes on from here
             } else {
-                [self growBack];
+                FZRPlayerMorph *morph = [FZRPlayerMorph morphFor:self];
+                __weak typeof(self) weakSelf = self;
+                [morph animateTo:0 duration:0.3 completion:^{
+                    [morph end];
+                    if (weakSelf) [FZRPlayerMorph forget:weakSelf];
+                }];
             }
             break;
         }
