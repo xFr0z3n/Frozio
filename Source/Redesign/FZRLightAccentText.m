@@ -5,6 +5,7 @@
 // comes out dark. Nothing changes with a darker accent, and nothing outside a pill is touched.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
 #import "Redesign/FZRAppLook.h"
@@ -89,11 +90,37 @@ static BOOL contentIsLight(UIView *view) {
     return light;
 }
 
+// A colour matrix that draws whatever the label draws in near black, its alpha kept. Difference blend (before build
+// 92) blends with what's under the label in its own render group, and NaviMus's fill isn't always in it: the
+// artist page's Play stayed an empty white pill (device, build 91).
+typedef struct { float m[20]; } FZDarkMatrix;
+static id darkFilter(void) {
+    static id filter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class cls = NSClassFromString(@"CAFilter");
+        SEL make = NSSelectorFromString(@"filterWithType:");
+        if (![cls respondsToSelector:make]) return;
+        filter = ((id (*)(id, SEL, NSString *))objc_msgSend)(cls, make, @"colorMatrix");
+        FZDarkMatrix dark = {{0, 0, 0, 0, 0.08,   0, 0, 0, 0, 0.08,   0, 0, 0, 0, 0.08,   0, 0, 0, 1, 0}};
+        @try {
+            [filter setValue:[NSValue valueWithBytes:&dark objCType:"{CAColorMatrix=ffffffffffffffffffff}"] forKey:@"inputColorMatrix"];
+        } @catch (NSException *e) {
+            FZLogError("light accent pills: the colour matrix was refused (%@)", e.name);
+            filter = nil;
+        }
+    });
+    return filter;
+}
+
 static void setMarked(UIView *view, BOOL on) {
     BOOL marked = objc_getAssociatedObject(view, &kMarkedKey) != nil;
     if (on == marked) return;
-    view.layer.compositingFilter = on ? @"differenceBlendMode" : nil;
+    id dark = darkFilter();
+    if (dark) view.layer.filters = on ? @[dark] : nil;
+    else view.layer.compositingFilter = on ? @"differenceBlendMode" : nil;
     objc_setAssociatedObject(view, &kMarkedKey, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FZLog("light accent pills: %@ %@ at %@", on ? @"darkened" : @"restored", NSStringFromClass(view.class), NSStringFromCGRect([view convertRect:view.bounds toView:nil]));
 }
 
 static void scan(UIView *view, BOOL light, NSInteger depth, NSUInteger *budget) {
