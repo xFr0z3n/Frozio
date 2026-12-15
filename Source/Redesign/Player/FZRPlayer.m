@@ -1349,8 +1349,9 @@ static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
 - (void)updateSkipButtons {
     _previous.enabled = YES;
     _next.enabled = YES;
-    _previous.alpha = 1;
-    _next.alpha = 1;
+    // Faded while the lyrics are on their own: refresh must not bring them back.
+    _previous.alpha = _alone ? 0 : 1;
+    _next.alpha = _alone ? 0 : 1;
 }
 
 - (void)tick {
