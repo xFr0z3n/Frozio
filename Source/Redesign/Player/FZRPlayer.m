@@ -43,6 +43,18 @@
 
 NSString *const FZRKeyPlayerContext = @"fz.redesign.player.context";
 NSString *const FZRKeyPlayerDownload = @"fz.redesign.player.download";
+NSString *const FZRKeyPlayerButton = @"fz.redesign.player.button";
+NSString *const FZRKeyMiniButton = @"fz.redesign.mini.button";
+
+NSInteger FZRButtonChoice(NSString *key, NSString *legacyDownload) {
+    NSUserDefaults *store = [FZSettings defaults];
+    if (![store objectForKey:key]) {
+        if (!legacyDownload || !FZHidden(legacyDownload)) return 0;
+        [store setInteger:1 forKey:key];   // the old switch's Download, kept
+    }
+    NSInteger choice = [store integerForKey:key];
+    return choice >= 0 && choice <= 2 ? choice : 0;
+}
 NSString *const FZRKeyPlayerShuffle = @"fz.redesign.player.shuffle";
 NSString *const FZRKeyPlayerRepeat = @"fz.redesign.player.repeat";
 NSString *const FZRKeyPlayerAirPlay = @"fz.redesign.player.airplay";
@@ -934,7 +946,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     AVRoutePickerView *_route;
     FZRRoundButton *_lyricsButton, *_queue;
     NSTimer *_timer;
-    NSString *_coverSong, *_downloadedSong;
+    NSString *_coverSong, *_downloadedSong, *_lovedSong;
     NSString *_serverCoverSong;   // the song whose cover was asked of the server
     NSDictionary *_pending;          // the song a skip goes to, shown at once (NaviMus reports it only once it loads)
     NSString *_pendingFrom;          // the song playing when it was asked
@@ -1269,11 +1281,14 @@ static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
     NSString *song = FZNowPlayingSongID() ?: _title.text;
     // The check after a download stays with that song.
     BOOL downloaded = _downloadedSong && [song isEqualToString:_downloadedSong];
-    // Beside the title: spoti.pw's + (Add to Playlist, the default), or Download.
-    BOOL downloadButton = FZHidden(FZRKeyPlayerDownload);
-    [_download setSymbol:downloadButton ? (downloaded ? @"checkmark.circle.fill" : @"arrow.down.circle") : @"plus.circle"];
-    _download.accessibilityLabel = downloadButton ? @"Download" : @"Add to Playlist";
-    _download.glyph.tintColor = downloaded ? FZRAccent() : FZRPrimary();
+    BOOL loved = _lovedSong && [song isEqualToString:_lovedSong];
+    // Beside the title: spoti.pw's + (Add to Playlist, the default), Download or Love.
+    NSInteger choice = FZRButtonChoice(FZRKeyPlayerButton, FZRKeyPlayerDownload);
+    NSString *symbol = choice == 1 ? (downloaded ? @"checkmark.circle.fill" : @"arrow.down.circle")
+                     : choice == 2 ? (loved ? @"heart.fill" : @"heart") : @"plus.circle";
+    [_download setSymbol:symbol];
+    _download.accessibilityLabel = choice == 1 ? @"Download" : choice == 2 ? @"Love" : @"Add to Playlist";
+    _download.glyph.tintColor = (choice == 1 && downloaded) || (choice == 2 && loved) ? FZRAccent() : FZRPrimary();
     if (![song isEqualToString:_coverSong] || !_cover.image) {
         // The song's own cover first, by its cover ID: NaviMus's copy on the phone, else the server's. Now Playing's
         // picture can still be the last song's for a moment after a skip, and taken then it stayed for the whole song
@@ -2092,7 +2107,9 @@ static NSDictionary *currentSong(void) {
 
 - (void)titleButton {
     FZRPlayFeedback(FZRFeedbackAdd);
-    if (FZHidden(FZRKeyPlayerDownload)) { [self download]; return; }
+    NSInteger choice = FZRButtonChoice(FZRKeyPlayerButton, FZRKeyPlayerDownload);
+    if (choice == 1) { [self download]; return; }
+    if (choice == 2) { [self love]; return; }
     [self naviMusSongAction:@[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"] what:@"Add to playlist" dismissFirst:YES];
 }
 
@@ -2152,9 +2169,16 @@ static NSDictionary *currentSong(void) {
 }
 
 - (void)love {
+    NSString *song = FZNowPlayingSongID() ?: _title.text;
+    __weak typeof(self) weakSelf = self;
     FZRNaviMusPerform(@"LikeSongIntent", ^(BOOL ok, NSString *why) {
         FZLog("player: love → %d%@", ok, why ? [@" " stringByAppendingString:why] : @"");
-        if (ok) [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        if (!ok) return;
+        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        typeof(self) player = weakSelf;
+        if (!player) return;
+        player->_lovedSong = song;   // the heart fills for that song
+        [player refresh];
     });
 }
 
@@ -2336,8 +2360,8 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *miniPrevious = FZWithSymbol(FZOptionRow(@"Previous", nil, @"fz.redesign.mini.previous"), @"backward");
     FZModRow *miniNext = FZWithSymbol(FZSwitchRow(@"Next", nil, @"fz.redesign.mini.next"), @"forward");
     FZModRow *miniAirPlay = FZWithSymbol(FZOptionRow(@"AirPlay", nil, @"fz.redesign.mini.airplay"), @"airplayaudio");
-    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play.", @"fz.redesign.mini.download"), @"plus.circle");
-    FZModRow *miniDownloadInstead = FZWithSymbol(FZHideRow(@"Download instead of +", nil, FZRKeyMiniDownloadInstead), @"arrow.down.circle");
+    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"Button beside play", @"+, Download or Love, as chosen below.", @"fz.redesign.mini.download"), @"plus.circle");
+    FZModRow *miniDownloadInstead = FZWithSymbol(FZChoiceRow(@"Button beside play", nil, FZRKeyMiniButton, @[@"+ (Add to Playlist)", @"Download", @"Love"], 0), @"arrow.down.circle");
     FZModRow *miniProgress = FZWithSymbol(FZSwitchRow(@"Progress line", nil, @"fz.redesign.mini.progress"), @"minus");
     FZModRow *miniRound = FZWithSymbol(FZSwitchRow(@"Round cover", nil, @"fz.redesign.mini.roundArtwork"), @"circle");
     FZModRow *miniSwipe = FZWithSymbol(FZSwitchRow(@"Swipe to change song", nil, @"fz.redesign.mini.swipe"), @"hand.draw");
@@ -2347,7 +2371,9 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *fluidLook = FZWithSymbol(FZPageRow(@"Fluid artwork", ^UIViewController *{ return FZRFluidOptionsPage(); }), @"drop");
     fluidLook.subtitle = @"Preset, speed, warp, grain, blur, saturation, brightness.";
     FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"The button after next.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
-    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of + (Add to playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
+    FZRButtonChoice(FZRKeyPlayerButton, FZRKeyPlayerDownload);   // the old switch's choice, carried over before the row reads it
+    FZRButtonChoice(FZRKeyMiniButton, FZRKeyMiniDownloadInstead);
+    FZModRow *download = FZWithSymbol(FZChoiceRow(@"Button beside the title", nil, FZRKeyPlayerButton, @[@"+ (Add to Playlist)", @"Download", @"Love"], 0), @"plus.circle");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle", nil, FZRKeyPlayerShuffle), @"shuffle");
     FZModRow *repeat = FZWithSymbol(FZSwitchRow(@"Repeat", nil, FZRKeyPlayerRepeat), @"repeat");
     FZModRow *times = FZWithSymbol(FZSwitchRow(@"Elapsed and remaining", nil, FZRKeyPlayerTimes), @"clock");

@@ -24,6 +24,11 @@ extern NSString *const FZRKeyMiniSwipe;          // swipe the bar to change song
 extern NSString *const FZRKeyPlayerContext;      // player: the album name at the top (on)
 extern NSString *const FZRKeyPlayerBackground;   // 0 fluid artwork (chroma.pw's, Kawarp), 1 blurred cover, 2 colours, 3 the cover
 extern NSString *const FZRKeyPlayerRightSlot;    // right of next: 0 sleep timer (chroma.pw), 1 repeat
+extern NSString *const FZRKeyPlayerButton;   // "fz.redesign.player.button": beside the title, 0 + (Add to Playlist), 1 Download, 2 Love
+extern NSString *const FZRKeyMiniButton;     // "fz.redesign.mini.button": beside play, the same choices
+/// The choice of a button that was + or Download: 0 +, 1 Download, 2 Love. An install that had chosen Download with the
+/// old switch (`legacyDownload`, a hidden-style key) keeps Download.
+NSInteger FZRButtonChoice(NSString *key, NSString *legacyDownload);
 extern NSString *const FZRKeyPlayerDownload;     // download beside the title (on)
 extern NSString *const FZRKeyPlayerShuffle;      // shuffle (on)
 extern NSString *const FZRKeyPlayerRepeat;       // repeat (on)
