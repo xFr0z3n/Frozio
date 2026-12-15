@@ -238,6 +238,7 @@ static const CGFloat kThumbSide = 72, kThumbGap = 16, kTitleGap = 12, kLyricsTop
     FZSyncedLyrics *_lyrics;
     NSString *_song;
     NSString *_choices;                   // the word-by-word, translation and pronunciation choices the rows were built with
+    CFTimeInterval _choicesChecked;
     NSArray<FZRLyricRow *> *_rows;
     NSMutableArray<UIView *> *_lines;     // each row's own view, which takes the blur (SGRKaraokeLineView's way)
     NSInteger _current;
@@ -532,6 +533,12 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
 }
 - (void)step {
     if (self.hidden || self.alpha < 0.01 || !_rows.count) return;
+    // A choice changed in Frozio's settings while the lyrics are up: rebuilt with it (checked about once a second).
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _choicesChecked > 1) {
+        _choicesChecked = now;
+        if (_choices && ![FZRLyricsChoices() isEqualToString:_choices]) [self restyle];
+    }
     [self follow:FZNowPlayingElapsed()];
 }
 
