@@ -109,11 +109,12 @@ jobs:
         run: |
           DBG=0; [ "${{ inputs.debug }}" = "true" ] && DBG=1
           export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=500M CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_NOHASHDIR=1
-          # The same clang Theos runs (`xcrun -sdk iphoneos clang`), by path so ccache knows it, with the SDK xcrun would set.
+          # The same clang Theos runs, by path so ccache knows it; Theos gives it the iPhone SDK itself (-isysroot). SDKROOT
+          # must not be set for the whole make: Theos's Swift support tools build for the Mac (build 101's first try).
           CC="$(xcrun -sdk iphoneos -f clang)"; CXX="$(xcrun -sdk iphoneos -f clang++)"
           # Compiled objects come from ccache when the source didn't change; if that build fails for any reason,
           # it is built again plainly so ccache can never be the cause of a failed build.
-          if command -v ccache >/dev/null && SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)" make clean all FINALPACKAGE=1 FROZIO_DEBUG=$DBG TARGET_CC="ccache $CC" TARGET_CXX="ccache $CXX"; then
+          if command -v ccache >/dev/null && make clean all FINALPACKAGE=1 FROZIO_DEBUG=$DBG TARGET_CC="ccache $CC" TARGET_CXX="ccache $CXX"; then
             ccache --show-stats | head -12 || true
           else
             echo "::warning::Build with ccache failed; building without it."
