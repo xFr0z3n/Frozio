@@ -1,4 +1,5 @@
 #import "Redesign/Player/FZRLyricsFetch.h"
+#import "Redesign/FZRTabOrder.h"
 #import "Redesign/Player/FZRLyricsLook.h"
 #import "Lyrics/Retrine/RTTranslate.h"
 #import "Redesign/Player/FZRKaraoke.h"
@@ -324,7 +325,10 @@ UIViewController *FZMakeSettingsPage(void) {
     pages.symbol = @"slider.horizontal.3";
 
     FZModRow *snappy = FZWithSymbol(FZHideRow(@"Snappy", @"Pages, sheets, menus and the player open and close at once, with no animation. Everything else keeps its pace.", @"fz.snappy"), @"bolt");
-    NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, pages, accent, resetAccent, inNaviMus, snappy, nil];
+    FZModRow *tabOrder = FZPageRow(@"Tab order", ^UIViewController *{ return FZRTabOrderPage(); });
+    tabOrder.subtitle = @"Put the tabs at the bottom in the order you want.";
+    tabOrder.symbol = @"rectangle.split.3x1";
+    NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, pages, accent, resetAccent, inNaviMus, tabOrder, snappy, nil];
 #ifdef FROZIO_ICON_PICKER
     // Hidden: setAlternateIconName fails with NSOSStatusErrorDomain -54 on the user's re-signed
     // install, with loose PNGs and with catalog icons alike (docs/FEATURES.md, Known issues).
