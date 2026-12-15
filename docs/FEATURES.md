@@ -599,3 +599,15 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
   follow. Only that grid, only with Year (newest first). Harness: `-FZHarnessYearGrid YES -directAlbumsSort byYear`
   shows a stand-in grid; its sections, index bar and first header ran 2026 … 2017.
 - **Debug remote**: `fzr get /lists` names every collection and table view's data source, sections and index titles.
+
+## Build 94: year order on the phone (`fix/year-order-device`, PR #72, 2026-12-15)
+
+- Build 93's year order never ran: removing its temporary logs also removed the line that reads the grid's collection
+  view (it shared a line with one), so every snapshot was passed through untouched. The harness had been checked before
+  that clean-up. Restored, and should UIKit not keep the collection view (`_collectionView`), the grid is found on
+  screen as the collection view whose data source owns the snapshot's impl (`_diffableDataSourceImpl`), only when the
+  sections are years.
+- Checked on the phone: Year (newest first) opens at 2026 with the index 2026 … 2017, a tap on 2017 in the index jumps
+  to 2017; Year (oldest first) and Name are unchanged.
+- CI: macOS arm64 runners weren't acquired twice ("capacity constraints", run cancelled after 15 min); the Intel runner
+  (`macos-15-intel`) failed in `brew install` (openssl `brew link`), so `macos-latest` stays.
