@@ -379,5 +379,7 @@ void FZPresentSettings(UIViewController *owner) {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:FZMakeSettingsPage()];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    // Scrolling up past the top closed the settings (the user, build 101): only Done closes them.
+    nav.modalInPresentation = YES;
     [owner presentViewController:nav animated:YES completion:nil];
 }

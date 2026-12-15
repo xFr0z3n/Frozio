@@ -121,6 +121,9 @@ static const CGFloat kScrollBlur = 24;   // the cover's blur once half the hero 
         [bars addObject:bar];
     }
     _bars = bars;
+    // Never the greyed tint UIKit gives while a menu or sheet is up: it could stay grey after (the user, build 101's
+    // screenshot: grey bars beside a blue title).
+    self.tintAdjustmentMode = UIViewTintAdjustmentModeNormal;
     // UIKit drops a view's animations when the app goes to the background; start them again on return (device,
     // build 46: the bars stood still after leaving the app and coming back).
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(restartMoving) name:UIApplicationDidBecomeActiveNotification object:nil];
