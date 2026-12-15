@@ -26,6 +26,8 @@
 #import "Redesign/Album/FZRAlbumPage.h"
 #import "Lyrics/FZNaviMusLyrics.h"
 #import "Redesign/Player/FZRLyricsFetch.h"
+#import "Redesign/Player/FZRLyricsLook.h"
+#import "Lyrics/Retrine/RTRomanise.h"
 #import "Redesign/Player/FZRAnimatedCovers.h"
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Player/FZRLyricsStyle.h"
@@ -219,7 +221,10 @@ static UIMenu *sleepMenu(void) {
 // LyricsLook.m @ fe3211c (GPL-3.0): 30 pt bold lines 24 pt apart (its "Apple Music" look), dim 0.3, 1.4 pt of blur
 // a line away up to 6, the sung line resting 28 % down, a 10 % fade at each edge, 3 s before following again after
 // a scroll by hand.
-static const CGFloat kLyricsSize = 30, kLyricsGap = 24, kLyricsDim = 0.3, kBlurPerLine = 1.4, kMaxBlur = 6;
+static const CGFloat kLyricsDim = 0.3, kBlurPerLine = 1.4, kMaxBlur = 6;
+// The size of the words and the room between lines: Settings → Lyrics → Lyrics look (FZRLyricsLook.h; 30 and 24 unset).
+#define kLyricsSize (FZRLyricsLookNow().size)
+#define kLyricsGap (FZRLyricsLookNow().spacing)
 static const CGFloat kLyricsAnchor = 0.28, kLyricsEdgeFade = 0.1;
 static const NSTimeInterval kBrowseHold = 3;
 // The lyrics' and the queue's layout (taurus PlayerLyrics.x @ fe3211c, GPL-3.0).
@@ -294,8 +299,8 @@ static UILabel *extraLabel(NSString *text, NSInteger tag) {
 }
 
 static NSString *FZRLyricsChoices(void) {
-    return [NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
-            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""];
+    return [[NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
+            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""] stringByAppendingString:FZRLyricsLookKey()];
 }
 
 - (BOOL)showSong:(NSString *)songID {
@@ -309,7 +314,19 @@ static NSString *FZRLyricsChoices(void) {
     _current = -1;
     _style = FZRLyricsStyle.current;
     _rows = _lyrics ? FZRLyricRowsFor(_lyrics) : @[];
+    // Retrine's translation: the lines come back with theirs, and are built again.
+    if (_lyrics && songID) {
+        __weak typeof(self) weakView = self;
+        NSString *asked = [songID copy];
+        FZRTranslateLyrics(asked, ^(BOOL translated) {
+            typeof(self) view = weakView;
+            if (translated && view && [view->_song isEqualToString:asked]) [view restyle];
+        });
+    }
     BOOL translation = FZHidden(FZRKeyLyricsTranslation), pronunciation = FZHidden(FZRKeyLyricsPronunciation);
+    NSMutableArray<SGKaraokeLine *> *sungLines = [NSMutableArray array];
+    for (FZRLyricRow *row in _rows) if (row.line) [sungLines addObject:row.line];
+    BOOL japanese = pronunciation && FZLyricsLooksJapanese(sungLines);
     for (NSUInteger i = 0; i < _rows.count; i++) {
         FZRLyricRow *row = _rows[i];
         UIView *holder = [UIView new];
@@ -338,6 +355,11 @@ static NSString *FZRLyricsChoices(void) {
                 [holder addSubview:backing];
             }
             if (pronunciation && row.line.pronunciation.words.count) [holder addSubview:extraLabel(SGKaraokeLineText(row.line.pronunciation), kTagPronunciation)];
+            // Retrine: a line in another script, read in Latin letters, where the source gave no pronunciation.
+            else if (pronunciation) {
+                NSString *latin = FZLyricsRomanised(SGKaraokeLineText(row.line), japanese);
+                if (latin) [holder addSubview:extraLabel(latin, kTagPronunciation)];
+            }
             if (translation && row.line.translation.length) [holder addSubview:extraLabel(row.line.translation, kTagTranslation)];
             [holder addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
         }
@@ -443,12 +465,14 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     }
     lit[NSForegroundColorAttributeName] = [style sungColorForLineHeight:font.lineHeight];
     [text paintBase:unsung lit:lit];
+    // The style's glow, scaled by the look's; a style without one glows white on its sung words when the look asks.
+    CGFloat glow = FZRLyricsLookNow().glow;
     for (UILabel *label in @[text.base, text.lit]) {
-        if (style.glow) {
-            label.layer.shadowColor = style.glow.CGColor;
-            label.layer.shadowRadius = style.glowRadius;
+        if (glow > 0 && (style.glow || label == text.lit)) {
+            label.layer.shadowColor = (style.glow ?: UIColor.whiteColor).CGColor;
+            label.layer.shadowRadius = (style.glow ? style.glowRadius : 6) * glow;
             label.layer.shadowOffset = CGSizeZero;
-            label.layer.shadowOpacity = label == text.lit ? 1 : 0.35;
+            label.layer.shadowOpacity = style.glow ? (label == text.lit ? 1 : 0.35) : 0.45;
         } else {
             label.layer.shadowOpacity = 0;
         }
@@ -488,12 +512,13 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
 }
 
 - (void)restyleAnimated:(BOOL)animated {
-    CGFloat perLine = kBlurPerLine * (_style ? _style.blur : 1), dim = _style ? _style.dim : kLyricsDim;
+    CGFloat lookBlur = FZRLyricsLookNow().blur;
+    CGFloat perLine = kBlurPerLine * lookBlur * (_style ? _style.blur : 1), dim = _style ? _style.dim : kLyricsDim;
     for (NSUInteger i = 0; i < _lines.count && i < _rows.count; i++) {
         NSInteger distance = _current < 0 ? 1 : labs((NSInteger)i - _current);
         UIView *holder = _lines[i];
         FZRLyricRow *row = _rows[i];
-        blurLine(holder, MIN(kMaxBlur, perLine * distance), animated);
+        blurLine(holder, MIN(kMaxBlur * MAX(1, lookBlur), perLine * distance), animated);
         BOOL sung = distance == 0 && _current >= 0;
         NSNumber *was = objc_getAssociatedObject(holder, @selector(paintLine:row:sung:));
         if (row.line && (!was || was.boolValue != sung)) {

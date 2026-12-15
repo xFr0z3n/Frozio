@@ -1,4 +1,7 @@
 #import "Redesign/Player/FZRLyricsFetch.h"
+#import "Redesign/Player/FZRLyricsLook.h"
+#import "Lyrics/Retrine/RTTranslate.h"
+#import "Redesign/Player/FZRKaraoke.h"
 #import "Redesign/Kit/FZRHaptics.h"
 #import "Extras/FZOLEDKeyboard.h"
 #import "Extras/VolumeBoost/FZVolumeBoost.h"
@@ -329,12 +332,26 @@ UIViewController *FZMakeSettingsPage(void) {
 #else
     (void)icon;
 #endif
+    FZModRow *googleTranslate = FZOptionRow(@"Translate with Google", @"Lyrics in another language get a translation under each line, from Google Translate. Sends the song's lyrics to Google; nothing else.", FZKeyLyricsGoogleTranslate);
+    googleTranslate.changed = ^(BOOL on) { if (on) FZSetEnabled(FZRKeyLyricsTranslation, YES); };
+    FZModRow *translateInto = FZMenuRow(@"Translate into", FZLyricsTranslateNames(), ^NSString *{
+        NSString *chosen = [[FZSettings defaults] stringForKey:FZKeyLyricsTranslateInto] ?: @"";
+        NSUInteger index = [FZLyricsTranslateTags() indexOfObject:chosen];
+        return FZLyricsTranslateNames()[index == NSNotFound ? 0 : index];
+    }, ^(NSInteger index) {
+        NSString *tag = FZLyricsTranslateTags()[index];
+        if (tag.length) [[FZSettings defaults] setObject:tag forKey:FZKeyLyricsTranslateInto];
+        else [[FZSettings defaults] removeObjectForKey:FZKeyLyricsTranslateInto];
+    });
     NSMutableArray *sections = [NSMutableArray arrayWithArray:@[
         FZNotedSection(@"Appearance", appearance, @"Changes to NaviMus's tint apply after you restart the app."),
         FZNotedSection(@"Lyrics", @[lockLyrics, FZWithSymbol(FZSwitchRow(@"Look up lyrics online", @"When NaviMus and your server have none: online sources (BiniLyrics, LyricsPlus, Musixmatch, Unison, NetEase, LRCLIB, QQ Music, KuGou). Sends the song's title, artist, album and length.", @"fz.lyrics.lrclib"), @"magnifyingglass"),
+                                       FZWithSymbol(FZPageRow(@"Lyrics look", ^UIViewController *{ return FZRLyricsLookPage(); }), @"textformat.size"),
                                        FZWithSymbol(FZSwitchRow(@"Word by word", @"Each word lights up as it's sung, where the lyrics time their words (Apple Music's, Musixmatch's richsync, NetEase), with dots through instrumental breaks.", FZRKeyLyricsWords), @"text.word.spacing"),
                                        FZWithSymbol(FZSwitchRow(@"Lyrics on their own", @"After 4 seconds without a touch while a song plays, the controls fade and the lyrics fill the player. A tap brings them back.", FZRKeyLyricsAlone), @"rectangle.expand.vertical"),
                                        FZWithSymbol(FZOptionRow(@"Simulate word timing", @"Lyrics timed only by the line light up word by word too, at an estimated pace.", FZRKeyLyricsSimulate), @"wand.and.stars"),
+                                       FZWithSymbol(googleTranslate, @"translate"),
+                                       FZWithSymbol(translateInto, @"globe"),
                                        FZWithSymbol(FZActionRow(@"Clear saved lyrics", @"Lyrics found online are kept on the phone so they show at once and offline. This removes them; they're looked up again when next shown.", ^{ FZRClearStoredLyrics(); }), @"trash")], @"Applies right away, from the next line."),
         FZNotedSection(@"Playback", @[FZWithSymbol(FZSwitchRow(@"Haptics", @"A tap you can feel on play, pause, skip, shuffle and repeat, and ticks along the progress bar as you drag it.", FZRKeyHaptics), @"iphone.radiowaves.left.and.right"), blocked, FZWithSymbol(FZChoiceRow(@"Clear paused status", @"Tells your server \"stopped\" after this long paused, so Now Playing (and Discord status plugins) stop showing the paused song. Needs NaviMus's Report playback.", FZKeyPausedStatus, FZPausedStatusChoices(), 2), @"pause.circle")], nil),
         FZNotedSection(@"Library", @[FZWithSymbol(FZSwitchRow(@"More sort options", @"Year (newest or oldest first) and Favourites for Albums.", FZKeyLibrarySorts), @"arrow.up.arrow.down"),

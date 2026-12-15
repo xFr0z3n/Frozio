@@ -8,6 +8,8 @@
 #import "Lyrics/Taurus/TLShim.h"
 #import "Lyrics/Taurus/LyricsSources.h"
 #import "Lyrics/Retrine/RTKit.h"
+#import "Lyrics/Retrine/RTTranslate.h"
+#import <objc/runtime.h>
 #import "Core/FZLog.h"
 
 NSString *const FZKeyLyricsLRCLIB = @"fz.lyrics.lrclib";
@@ -154,6 +156,7 @@ static NSDictionary *lineJSON(SGKaraokeLine *line) {
     NSMutableDictionary *json = [@{@"w": words, @"s": @(line.start), @"e": @(line.end), @"a": @(line.align), @"m": @(line.timing)} mutableCopy];
     if (line.voice) json[@"v"] = line.voice;
     if (line.translation) json[@"tr"] = line.translation;
+    if (line.translationMade) json[@"tm"] = @YES;
     if (line.backing) json[@"b"] = lineJSON(line.backing);
     if (line.pronunciation) json[@"p"] = lineJSON(line.pronunciation);
     return json;
@@ -180,6 +183,7 @@ static SGKaraokeLine *lineFromJSON(NSDictionary *json) {
     line.timing = timing <= SGKaraokeTimingNone ? (SGKaraokeTiming)timing : SGKaraokeTimingLine;
     if ([json[@"v"] isKindOfClass:NSString.class]) line.voice = json[@"v"];
     if ([json[@"tr"] isKindOfClass:NSString.class]) line.translation = json[@"tr"];
+    line.translationMade = [json[@"tm"] boolValue];
     line.backing = json[@"b"] ? lineFromJSON(json[@"b"]) : nil;
     line.pronunciation = json[@"p"] ? lineFromJSON(json[@"p"]) : nil;
     return line;
@@ -435,4 +439,69 @@ void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZS
         // (the user, build 97: lyfëstyle [V1]'s songs "dont fully work").
     }
     runPasses(passes, 0, songID, info ?: @{}, finish);
+}
+
+#pragma mark translation (Retrine's, through Google)
+
+static const void *kTranslatedInto = &kTranslatedInto;
+static NSString *const kTranslatedLanguagesKey = @"fz.lyrics.translatedInto";   // {songID: language}
+
+static NSString *storedLanguage(NSString *songID) {
+    id language = [[FZSettings defaults] dictionaryForKey:kTranslatedLanguagesKey][songID];
+    return [language isKindOfClass:NSString.class] ? language : nil;
+}
+
+static void noteStoredLanguage(NSString *songID, NSString *language) {
+    NSMutableDictionary *all = [[[FZSettings defaults] dictionaryForKey:kTranslatedLanguagesKey] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (all.count > 2000) [all removeAllObjects];
+    all[songID] = language;
+    [[FZSettings defaults] setObject:all forKey:kTranslatedLanguagesKey];
+}
+
+void FZRTranslateLyrics(NSString *songID, void (^done)(BOOL translated)) {
+    void (^answer)(BOOL) = ^(BOOL translated) { dispatch_async(dispatch_get_main_queue(), ^{ done(translated); }); };
+    FZSyncedLyrics *lyrics = FZHidden(FZKeyLyricsGoogleTranslate) && songID.length ? FZRKnownLyrics(songID) : nil;
+    if (!lyrics) { answer(NO); return; }
+    NSString *target = FZLyricsTranslateTarget();
+    // Once per lyrics and language, asked or in flight.
+    if ([objc_getAssociatedObject(lyrics, kTranslatedInto) isEqual:target]) { answer(NO); return; }
+    NSArray<SGKaraokeLine *> *lines = lyrics.karaokeLines;
+    if (!lines.count) {
+        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+        NSMutableArray<NSString *> *texts = [NSMutableArray array];
+        for (FZLyricLine *line in lyrics.lines) { [starts addObject:@(line.start)]; [texts addObject:line.text ?: @""]; }
+        lines = SGKaraokeEstimatedLines(starts, texts);
+    }
+    // The source's own translation is kept.
+    for (SGKaraokeLine *line in lines) if (line.translation.length && !line.translationMade) { answer(NO); return; }
+    // Translated before (a saved copy) into this language: nothing to do. objc's note is lost across launches, so the
+    // saved copy keeps the language too.
+    if ([storedLanguage(songID) isEqualToString:target] && lines.firstObject && [lines indexOfObjectPassingTest:^BOOL(SGKaraokeLine *l, NSUInteger i, BOOL *stop) { return l.translationMade; }] != NSNotFound) {
+        objc_setAssociatedObject(lyrics, kTranslatedInto, target, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        answer(NO);
+        return;
+    }
+    if (!lines.count) { answer(NO); return; }
+    objc_setAssociatedObject(lyrics, kTranslatedInto, target, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    for (SGKaraokeLine *line in lines) [texts addObject:SGKaraokeLineText(line) ?: @""];
+    FZGoogleTranslate(texts, target, ^(NSArray<NSString *> *translated) {
+        if (translated.count != lines.count) { objc_setAssociatedObject(lyrics, kTranslatedInto, nil, OBJC_ASSOCIATION_COPY_NONATOMIC); done(NO); return; }
+        NSMutableArray<SGKaraokeLine *> *copies = [NSMutableArray array];
+        BOOL any = NO;
+        for (NSUInteger i = 0; i < lines.count; i++) {
+            SGKaraokeLine *copy = [lines[i] copy];
+            copy.translation = translated[i].length ? translated[i] : nil;
+            copy.translationMade = translated[i].length > 0;
+            any = any || translated[i].length > 0;
+            [copies addObject:copy];
+        }
+        if (!any) { done(NO); return; }
+        lyrics.karaokeLines = copies;
+        // Kept with the saved lyrics, so the translation shows offline too.
+        NSString *ck = cacheKey(songID);
+        if (sFetched[ck] == lyrics) storeLyrics(ck, songID, lyrics);
+        noteStoredLanguage(songID, target);
+        done(YES);
+    });
 }

@@ -10,6 +10,7 @@ Frozio is licensed under **GPL-3.0** (`LICENSE`), as decided in Phase 0 (the use
 | spoti.pw **≤ v0.21.1** | GPL-3.0 (spoti.pw/README.md:119-121) | **Yes**, with attribution, taken from those tagged releases |
 | spoti.pw **after v0.21.1** (current `main`, v0.50+) | PolyForm Strict 1.0.0 | **No.** Values and behaviour are recorded in `DESIGN_TOKENS.md` / `FEATURE_MATRIX.md`; no source is copied |
 | amperfy | GPL-3.0 | **Yes**, with `// Adapted from amperfy/<path>:<lines> (GPL-3.0)` |
+| Retrine (`github.com/oneulddu/Retrine` @ 44a5ff6, forked from Vitrine ← spoti.pw 0.21.1) | GPL-3.0 | **Yes**, with attribution |
 | FrozenMusic | GPL-3.0 | Structure and CI shape only |
 | Kawarp (`github.com/better-lyrics/kawarp`, the fluid background chroma.pw credits) | MIT, Copyright (c) 2026 Better Lyrics | **Yes**, with the copyright and permission notice (below) |
 | chroma.pw's dylibs (`SpotifyGlass*.dylib`, `work/dumps/`) | PolyForm Strict 1.0.0 | **No.** Values, names and behaviour only; their shaders and code are not copied |
@@ -61,7 +62,14 @@ Every borrowed file or block carries a header comment `// Adapted from <repo>/<p
 | `Source/Redesign/Kit/FZRField.h` | `taurus/tweak/Sources/Redesigned/Kit/SGRField.h` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRField.m` | `taurus/tweak/Sources/Redesigned/Kit/SGRField.m` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRFlow.h` | `taurus/tweak/Sources/Redesigned/Kit/SGRFlow.h` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
-| `Source/Redesign/Kit/FZRFlow.m` | `taurus/tweak/Sources/Redesigned/Kit/SGRFlow.m` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
+| `Source/Redesign/Kit/FZRFlow.m` | `Retrine/tweak/Sources/Redesigned/Kit/SGRFlow.m` @ 44a5ff6 (renamed SG→FZ; its backdrop ink reader left out), earlier taurus's | GPL-3.0 |
+| `Source/Lyrics/Retrine/RTKit.h`, `RTKit.m` | `Retrine/tweak/Sources/Shared/LyricsSources/LyricsSources.h` helpers and `Shared/Lyrics/KaraokeTiming.m` (`SGKaraokePieceLine`) @ 44a5ff6 | GPL-3.0 |
+| `Source/Lyrics/Retrine/Lyricsfile.m` | `Retrine/tweak/Sources/Shared/LyricsSources/Lyricsfile.m` @ 44a5ff6 | GPL-3.0 |
+| `Source/Lyrics/Retrine/LyricsPlus.m` | `Retrine/tweak/Sources/Shared/LyricsSources/LyricsPlus.m` @ 44a5ff6 (simpler requests; names its song) | GPL-3.0 |
+| `Source/Lyrics/Retrine/RTTranslate.h`, `RTTranslate.m` | `Retrine/tweak/Sources/Shared/LyricsTranslation/GoogleTranslate.m` @ 44a5ff6 | GPL-3.0 |
+| `Source/Lyrics/Retrine/RTRomanise.h`, `RTRomanise.m` | `Retrine/tweak/Sources/Shared/Lyrics/Romanise.m` @ 44a5ff6 (Latin readings only) | GPL-3.0 |
+| `Source/Redesign/Player/FZRLyricsLook.h`, `FZRLyricsLook.m` | `Retrine/tweak/Sources/Redesigned/Lyrics/LyricsLook.h/.m` @ 44a5ff6 (presets and ranges; page rebuilt on Frozio's settings kit) | GPL-3.0 |
+| `Source/Redesign/Player/FZRLyricsFetch.m` (saved lyrics) | idea of `Retrine/tweak/Sources/Shared/LyricsSources/LyricsStore.m` @ 44a5ff6, written anew | GPL-3.0 |
 | `Source/Redesign/Kit/FZRFluid.h` | `taurus/tweak/Sources/Redesigned/Kit/SGRFluid.h` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRFluid.m` | `taurus/tweak/Sources/Redesigned/Kit/SGRFluid.m` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
 | `Source/Redesign/Player/FZRKaraoke.m` | `taurus/tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m` @ fe3211c (break length, dot sizes and timeline, backing scale, feathered sweep; rebuilt as one TextKit sweep per line driven by the lyrics' display link) | GPL-3.0 |
