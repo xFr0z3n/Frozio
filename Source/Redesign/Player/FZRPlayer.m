@@ -522,7 +522,13 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     if (!self.window) return;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)];
     _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+    _link.paused = self.hidden;
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+// No frames while the lyrics are hidden (the queue or the cover shown): the link ran at 60 fps for nothing.
+- (void)setHidden:(BOOL)hidden {
+    [super setHidden:hidden];
+    _link.paused = hidden;
 }
 - (void)step {
     if (self.hidden || self.alpha < 0.01 || !_rows.count) return;
