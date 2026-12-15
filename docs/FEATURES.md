@@ -682,3 +682,20 @@ The user: wrong lyrics on lyfëstyle [V1] (Unreleased), "either no lyrics at all
 - Checked on the phone (build 98): lyrics styles Default and Accent (live), lock screen lyrics sending lines, Home's
   filter and ⋯ menus.
 - The user asked for the mini player's artist to stay as it is (a short-lived change to always show it was reverted).
+
+## Build 100: taurus 2's extras (`feat/taurus2-extras`, PR #78, 2026-12-15)
+
+Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a switch, all on:
+- **Lyrics on their own** (Settings → Lyrics): after 4 s without a touch while a song plays with the lyrics open, the
+  controls under them (progress bar, times, buttons, footer) fade and the lines grow down into their room; the cover
+  thumbnail and title row stay. A tap anywhere brings the controls back and is not a seek; a pause brings them back
+  and keeps them; VoiceOver, a sheet over the player and the app in the background keep them up. Any finger on the
+  player holds the clock (taurus's touch watcher).
+- **Haptics** (Settings → Playback): taurus's taps and strengths on Frozio's player and mini player: play (rigid 0.8),
+  pause (soft), skip (light), shuffle/repeat/lyrics/queue (tick), + (medium); the progress bar ticks each tenth of the
+  song while dragged, bumps at either end, and taps lightly when taken and let go; tapping a lyric line ticks.
+- **Fade in when ready** (Redesigned pages → Album): album and playlist pages wait behind black until their cover, its
+  colour, the header and the songs are in (at most 1.2 s), then fade in whole (taurus's SGRReveal timings and curve).
+  The back button works through the curtain. With Snappy on there is no fade.
+- Checked on the phone: lyrics on their own (backroads: controls fade after 4 s, a tap brings them back without a seek,
+  a pause brings them back and keeps them); album page shown whole 0.11 s after opening; haptics felt by the user.

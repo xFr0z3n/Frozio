@@ -7,6 +7,7 @@
 #import "Lyrics/FZNaviMusLyrics.h"
 #import "Lyrics/Taurus/Lyrics.h"
 
+extern NSString *const FZRKeyLyricsAlone;          // "fz.lyrics.alone": controls fade after 4 s of lyrics untouched (on)
 extern NSString *const FZRKeyLyricsWords;          // "fz.lyrics.words": word by word where the source times words (on)
 extern NSString *const FZRKeyLyricsSimulate;       // "fz.lyrics.simulateWords": estimate words for line-synced lyrics (off)
 extern NSString *const FZRKeyLyricsTranslation;    // "fz.lyrics.translation": show a line's translation (off)

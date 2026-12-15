@@ -30,6 +30,7 @@
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Player/FZRLyricsStyle.h"
 #import "Redesign/Player/FZRKaraoke.h"
+#import "Redesign/Kit/FZRHaptics.h"
 #import "Redesign/FZRSnappy.h"
 #import "Redesign/Kit/FZRThermal.h"
 #import "Prefs/FZSettings.h"
@@ -192,12 +193,14 @@ static UIMenu *sleepMenu(void) {
 - (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     _scrubbing = YES;
     [self follow:touch];
+    FZRScrubFeedbackBegan(self.value);
     FZRAnimate(FZRMotionPress, ^{ [self layoutIfNeeded]; }, nil);
     return YES;
 }
-- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self follow:touch]; return YES; }
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self follow:touch]; FZRScrubFeedbackMoved(self.value); return YES; }
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     _scrubbing = NO;
+    FZRScrubFeedbackEnded();
     FZRAnimate(FZRMotionPress, ^{ [self layoutIfNeeded]; }, nil);
     [self sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
 }
@@ -225,6 +228,8 @@ static const CGFloat kThumbSide = 72, kThumbGap = 16, kTitleGap = 12, kLyricsTop
 
 @interface FZRLyricsView : UIScrollView <UIScrollViewDelegate>
 @property (nonatomic, copy) void (^seek)(NSTimeInterval seconds);
+/// While the lines are on their own a tap on them only brings the controls back, it doesn't seek.
+@property (nonatomic) BOOL seekOff;
 - (BOOL)showSong:(NSString *)songID;
 - (void)follow:(NSTimeInterval)seconds;
 /// Builds the lines again in the chosen style (FZRLyricsStyle.current) and the word, translation and pronunciation choices.
@@ -511,7 +516,7 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
 }
 - (void)tapped:(UITapGestureRecognizer *)tap {
     NSUInteger index = [_lines indexOfObject:tap.view];
-    if (index == NSNotFound || index >= _rows.count || !self.seek || !_rows[index].line) return;
+    if (self.seekOff || index == NSNotFound || index >= _rows.count || !self.seek || !_rows[index].line) return;
     self.seek(MAX(0, (_rows[index].start + _lyrics.offset) / 1000.0));
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scroll { _browsed = CACurrentMediaTime(); }
@@ -843,6 +848,44 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
 }
 @end
 
+// Sees every touch on the player and takes none (taurus 2's SGRPlayerTouchWatcher): never recognizes, only reports a
+// finger down and the last one up.
+@interface FZRTouchWatcher : UIGestureRecognizer <UIGestureRecognizerDelegate>
+@property (nonatomic, copy) void (^began)(void), (^lifted)(void);
+@end
+@implementation FZRTouchWatcher {
+    BOOL _down;
+}
+- (instancetype)init {
+    if (!(self = [super initWithTarget:nil action:nil])) return nil;
+    self.delegate = self;
+    self.cancelsTouchesInView = NO;
+    self.delaysTouchesBegan = NO;
+    self.delaysTouchesEnded = NO;
+    return self;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)r shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)o { return YES; }
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)o { return NO; }
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)o { return NO; }
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_down && self.began) self.began();
+    _down = YES;
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self liftedFrom:event]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self liftedFrom:event]; }
+- (void)liftedFrom:(UIEvent *)event {
+    for (UITouch *touch in [event touchesForGestureRecognizer:self])
+        if (touch.phase != UITouchPhaseEnded && touch.phase != UITouchPhaseCancelled) return;
+    self.state = UIGestureRecognizerStateFailed;
+}
+- (void)reset {
+    [super reset];
+    if (!_down) return;
+    _down = NO;
+    if (self.lifted) self.lifted();
+}
+@end
+
 @implementation FZRPlayerViewController {
     NSString *_importingFor;   // the song an .lrc file is being picked for
     FZRAnimatedCoverView *_animated, *_animatedBackdrop;
@@ -873,6 +916,10 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     CFTimeInterval _pendingUntil;
     BOOL _lyricsOpen, _queueOpen, _shuffleOn;
     NSInteger _repeatMode;   // 0 off, 1 all, 2 one
+    // The lines on their own (taurus 2's PlayerLyrics.x): after kRest untouched while playing, the controls fade.
+    BOOL _alone, _touching;
+    NSTimer *_rest;
+    UITapGestureRecognizer *_wake;
 }
 
 - (instancetype)init {
@@ -997,7 +1044,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     _lyrics.alpha = 0;
     _lyrics.hidden = YES;
     __weak typeof(self) weakSelf = self;
-    _lyrics.seek = ^(NSTimeInterval seconds) { [weakSelf seekTo:seconds]; };
+    _lyrics.seek = ^(NSTimeInterval seconds) { FZRPlayFeedback(FZRFeedbackDetent); [weakSelf seekTo:seconds]; };
     [view addSubview:_lyrics];
     _queueList = [FZRQueueView new];
     _queueList.alpha = 0;
@@ -1059,6 +1106,19 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     UITapGestureRecognizer *thumbTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(thumbTapped)];
     [thumbTap requireGestureRecognizerToFail:coverTap];
     [_plate addGestureRecognizer:thumbTap];
+    // The lines on their own: every touch holds the clock (and starts it again once lifted), and while they are alone
+    // a tap anywhere brings the controls back. Both take no touch from anything else.
+    __weak typeof(self) weakPlayer = self;
+    FZRTouchWatcher *watcher = [FZRTouchWatcher new];
+    watcher.began = ^{ typeof(self) s = weakPlayer; if (s) { s->_touching = YES; [s->_rest invalidate]; s->_rest = nil; } };
+    watcher.lifted = ^{ typeof(self) s = weakPlayer; if (s) { s->_touching = NO; [s restartRest]; } };
+    [view addGestureRecognizer:watcher];
+    _wake = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(woke)];
+    _wake.cancelsTouchesInView = NO;
+    _wake.delaysTouchesEnded = NO;
+    _wake.delegate = self;
+    _wake.enabled = NO;
+    [view addGestureRecognizer:_wake];
 
     for (NSNotificationName name in @[FZNowPlayingDidChangeNotification, FZRSleepTimerDidChangeNotification, NSUserDefaultsDidChangeNotification, FZRFluidLookDidChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:name object:nil];
@@ -1081,6 +1141,9 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     [super viewDidDisappear:animated];
     [_timer invalidate];
     _timer = nil;
+    [self setAlone:NO animated:NO];
+    [_rest invalidate];
+    _rest = nil;
 }
 
 #pragma mark state
@@ -1205,6 +1268,8 @@ static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
     }
 
     BOOL playing = FZNowPlayingIsPlaying();
+    if (!playing && _alone) [self setAlone:NO animated:YES];
+    if (playing && _lyricsOpen && !_alone && !_rest) [self restartRest];
     [_play setSymbol:playing ? @"pause.fill" : @"play.fill"];
     _play.accessibilityLabel = playing ? @"Pause" : @"Play";
     _shuffle.glyph.tintColor = _shuffleOn ? FZRAccent() : FZRPrimary();
@@ -1383,6 +1448,8 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
         centre(_download, width - side - kCircle / 2 + 6, CGRectGetMidY(thumb), kCircle);
         CGFloat contentTop = CGRectGetMaxY(thumb) + kLyricsTop;
         content = CGRectMake(side, contentTop, inner, CGRectGetMinY(_scrubber.frame) - kLyricsBottom - contentTop);
+        // On their own, the lines grow down over the faded controls to the bottom of the safe area.
+        if (_alone && _lyricsOpen) content.size.height = b.size.height - MAX(safe.bottom, kFooterMinBottom) - kLyricsBottom - contentTop;
     }
     CGAffineTransform transform = _plate.transform;
     _plate.transform = CGAffineTransformIdentity;
@@ -1410,12 +1477,14 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 - (void)closePlayer { [self dismissViewControllerAnimated:YES completion:nil]; }
 
 - (void)playPause {
+    FZRPlayPauseFeedback();
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     BOOL done = FZRemoteSend(center.togglePlayPauseCommand) || FZRemoteSend(FZNowPlayingIsPlaying() ? center.pauseCommand : center.playCommand);
     if (!done) FZLogError("player: NaviMus has no play/pause handler");
 }
 
 - (void)next {
+    FZRPlayFeedback(FZRFeedbackSkip);
     NSDictionary *queue = _repeatMode == 2 ? nil : FZRNaviMusQueue();
     NSDictionary *coming = firstIn(queue, @[@"next", @"context", @"autoplay"]);
     if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand)) { FZLogError("player: no next-track handler"); return; }
@@ -1424,6 +1493,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 
 // NaviMus's own previous-track handler, as the lock screen's button: back a song in the first 3 s, else the start.
 - (void)previous {
+    FZRPlayFeedback(FZRFeedbackSkip);
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     NSDictionary *queue = FZNowPlayingElapsed() < 3 && _repeatMode != 2 ? FZRNaviMusQueue() : nil;
     NSArray *history = [queue[@"history"] isKindOfClass:NSArray.class] ? queue[@"history"] : nil;
@@ -1433,6 +1503,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 }
 
 - (void)toggleShuffle {
+    FZRPlayFeedback(FZRFeedbackToggle);
     BOOL on = !_shuffleOn;
     BOOL ok = FZRemoteSendWithOptions(MPRemoteCommandCenter.sharedCommandCenter.changeShuffleModeCommand,
                                       @{@"kMRMediaRemoteOptionShuffleMode": on ? @3 : @1});
@@ -1442,6 +1513,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 }
 
 - (void)cycleRepeat {
+    FZRPlayFeedback(FZRFeedbackToggle);
     NSInteger mode = (_repeatMode + 1) % 3;
     // MediaRemote's repeat modes: 1 off, 2 one, 3 all.
     NSNumber *option = mode == 0 ? @1 : mode == 2 ? @2 : @3;
@@ -1472,6 +1544,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 // the lines or the list come up from just under full size (taurus PlayerLyrics.x: in 0.30 s after 0.12 s, out 0.16 s).
 - (void)setLyricsOpen:(BOOL)lyrics queueOpen:(BOOL)queue {
     FZSnappyBurst();
+    if (!lyrics || queue) [self setAlone:NO animated:YES];
     BOOL wasCompact = _lyricsOpen || _queueOpen;
     _lyricsOpen = lyrics;
     _queueOpen = queue;
@@ -1501,9 +1574,71 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
         }
     }
     [self refresh];
+    [self restartRest];
 }
 
 - (void)setLyricsOpen:(BOOL)open { [self setLyricsOpen:open queueOpen:NO]; }
+
+#pragma mark the lines on their own
+
+// taurus 2's Redesigned/Player/PlayerLyrics.x (GPL-3.0): after kRest without a touch while the song plays, the controls
+// under the lines fade and the lines grow down into their room, the way the Music app leaves its lyrics alone. The
+// cover thumbnail and the title row stay. A tap brings the controls back (and doesn't seek); a pause brings them back and
+// keeps them; VoiceOver, a sheet over the player and the app in the background keep them up.
+static const NSTimeInterval kRest = 4;
+
+- (NSArray<UIView *> *)restingControls {
+    return @[_scrubber, _elapsed, _remaining, _shuffle, _shuffleDot, _previous, _play, _next, _slot, _lyricsButton, _route, _queue];
+}
+
+- (BOOL)mayCount {
+    return FZEnabled(FZRKeyLyricsAlone) && _lyricsOpen && !_queueOpen && !_alone && !_touching && FZNowPlayingIsPlaying()
+        && self.view.window && !self.presentedViewController && !UIAccessibilityIsVoiceOverRunning()
+        && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+}
+
+- (void)restartRest {
+    [_rest invalidate];
+    _rest = nil;
+    if (![self mayCount]) return;
+    __weak typeof(self) weakSelf = self;
+    _rest = [NSTimer scheduledTimerWithTimeInterval:kRest repeats:NO block:^(NSTimer *timer) {
+        typeof(self) s = weakSelf;
+        if (!s) return;
+        s->_rest = nil;
+        if ([s mayCount]) [s setAlone:YES animated:YES];
+        else if (!s->_alone) [s restartRest];
+    }];
+}
+
+- (void)woke {
+    [self setAlone:NO animated:YES];
+    [self restartRest];
+}
+
+- (void)setAlone:(BOOL)alone animated:(BOOL)animated {
+    if (alone == _alone || (alone && !_lyricsOpen)) return;
+    _alone = alone;
+    _wake.enabled = alone;
+    if (alone) {
+        _lyrics.seekOff = YES;
+    } else {
+        // A turn of the run loop later: the tap that brought the controls back must not also seek.
+        dispatch_async(dispatch_get_main_queue(), ^{ if (!self->_alone) self->_lyrics.seekOff = NO; });
+    }
+    NSArray<UIView *> *controls = [self restingControls];
+    void (^fade)(void) = ^{ for (UIView *v in controls) v.alpha = alone ? 0 : 1; };
+    if (animated) {
+        FZRAnimateLayout(self.view, ^{ [self.view setNeedsLayout]; [self.view layoutIfNeeded]; }, nil);
+        // Going, the controls take their time; coming back at a touch, they answer at once.
+        [UIView animateWithDuration:alone ? 0.6 : 0.2 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:fade completion:nil];
+    } else {
+        fade();
+        [self.view setNeedsLayout];
+    }
+    FZLog("player: the lines %@", alone ? @"on their own" : @"with the controls");
+}
 
 - (void)thumbTapped {
     if (_lyricsOpen || _queueOpen) [self setLyricsOpen:NO queueOpen:NO];
@@ -1515,6 +1650,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 }
 
 - (void)toggleLyrics {
+    FZRPlayFeedback(FZRFeedbackToggle);
     if (_lyricsOpen) { [self setLyricsOpen:NO]; return; }
     NSString *song = FZNowPlayingSongID();
     if ([_lyrics showSong:song]) {
@@ -1910,9 +2046,10 @@ static NSDictionary *currentSong(void) {
 }
 
 // NaviMus's queue, in Frozio's player (as NaviMus's player shows it: the cover up top, the list above the bar).
-- (void)openQueue { [self setLyricsOpen:NO queueOpen:!_queueOpen]; }
+- (void)openQueue { FZRPlayFeedback(FZRFeedbackToggle); [self setLyricsOpen:NO queueOpen:!_queueOpen]; }
 
 - (void)titleButton {
+    FZRPlayFeedback(FZRFeedbackAdd);
     if (FZHidden(FZRKeyPlayerDownload)) { [self download]; return; }
     [self naviMusSongAction:@[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"] what:@"Add to playlist" dismissFirst:YES];
 }
@@ -2100,7 +2237,8 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    return NO;
+    // The tap that brings the controls back lets every other recognizer have the same tap (the thumbnail's too).
+    return gesture == _wake || other == _wake;
 }
 
 // A swipe down takes the player toward the mini bar with the finger, as the close animation does (it went down like

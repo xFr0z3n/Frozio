@@ -9,6 +9,7 @@
 #import "Redesign/Data/FZServer.h"
 #import "Redesign/Kit/FZRTokens.h"
 #import "Redesign/Kit/FZRField.h"
+#import "Redesign/Kit/FZRReveal.h"
 #import "Redesign/Kit/FZGlass.h"
 #import "Redesign/Kit/FZRGlass.h"
 #import "Redesign/Kit/FZRRoundButton.h"
@@ -544,6 +545,8 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
     [_more addTarget:self action:@selector(showMore) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_back];
     [self.view addSubview:_more];
+    // taurus 2's reveal: the page fades in whole once its picture, colour, header and songs are in.
+    FZRRevealHold(self.view, FZRRevealPage);
 
     _nowPlayingObserver = [NSNotificationCenter.defaultCenter addObserverForName:FZNowPlayingDidChangeNotification object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { [weakSelf showPlayback]; }];
@@ -556,6 +559,7 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
         _header.picture.image = cached;
         _shownCover = instantCover;
         [_field setArtwork:cached identity:instantCover animated:NO];
+        FZRRevealMark(self.view, FZRRevealPicture);
     }
     FZLog("redesign album: instant cover %@ (%@)", cached ? @"from NaviMus's cache" : @"none", instantCover ?: @"no coverArt on the page");
     [self load];
@@ -749,6 +753,7 @@ static NSString *string(id value) {
     [self.view setNeedsLayout];
     [_table reloadData];
     [self showPlayback];
+    FZRRevealMark(self.view, FZRRevealHeader | FZRRevealList);
 
     NSString *cover = string(album[@"coverArt"]) ?: _albumID;
     CGFloat pixels = self.view.bounds.size.width * kHeroAspect * UIScreen.mainScreen.scale;
@@ -758,12 +763,16 @@ static NSString *string(id value) {
             _header.picture.image = cached;
             _shownCover = cover;
             [_field setArtwork:cached identity:cover animated:NO];
+            FZRRevealMark(self.view, FZRRevealPicture);
         }
     }
     __weak typeof(self) weakSelf = self;
     FZServerImage(FZServerCoverURL(cover, (NSInteger)MIN(pixels, 1500)), ^(UIImage *image) {
         typeof(self) page = weakSelf;
-        if (!page || !image) return;
+        if (!page) return;
+        // No picture (none on the server): the page doesn't wait for one, nor for its colour.
+        if (!image) { FZRRevealMark(page.view, FZRRevealPicture | FZRRevealColor); return; }
+        FZRRevealMark(page.view, FZRRevealPicture);
         if ([cover isEqualToString:page->_shownCover]) {
             page->_header.picture.image = image;   // the same picture, sharper: no crossfade
         } else {
@@ -776,11 +785,13 @@ static NSString *string(id value) {
 }
 
 - (void)fieldColored {
+    FZRRevealMark(self.view, FZRRevealColor);
     UIColor *field = _field.fieldColor;
     FZRAnimate(FZRMotionFade, ^{ self->_header.fieldColor = field; }, nil);
 }
 
 - (void)showProblem:(NSString *)message {
+    FZRRevealLift(self.view);
     _header.title.text = _playlist ? @"Couldn't load the playlist" : @"Couldn't load the album";
     _header.meta.text = message;
     [_header setNeedsLayout];
@@ -1065,13 +1076,14 @@ UIViewController *FZRRedesignOptionsPage(void) {
     FZModRow *download = FZWithSymbol(FZSwitchRow(@"Download button", @"In place of + (Add to playlist).", FZRKeyAlbumDownload), @"arrow.down.circle");
     FZModRow *meta = FZWithSymbol(FZSwitchRow(@"Genre, type and year", nil, FZRKeyAlbumMeta), @"text.alignleft");
     FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Redesigned playlists", @"Frozio's playlist page: a big cover, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
+    FZModRow *reveal = FZWithSymbol(FZSwitchRow(@"Fade in when ready", @"The page appears in one smooth fade once its cover, colour and songs are in, instead of piece by piece. At once with Snappy.", FZRKeyReveal), @"sparkles.rectangle.stack");
     FZModRow *barWhite = FZWithSymbol(FZSwitchRow(@"White bar buttons", @"Off keeps NaviMus's tint.", FZRKeyBarWhite), @"paintbrush");
     FZModRow *bareBack = FZWithSymbol(FZSwitchRow(@"Back without the page's name", nil, FZRKeyBarBareBack), @"chevron.left");
     NSMutableArray *sections = [NSMutableArray arrayWithObject:FZNotedSection(@"Bars", @[circleBack, circleMore, circleOthers, barWhite, bareBack], @"Every page, the album page and the player. Circles before iOS 26; iOS 26 draws its own glass.")];
     [sections addObjectsFromArray:FZRPlayerOptionSections()];
     [sections addObject:FZRAnimatedCoversSection()];
     [sections addObjectsFromArray:@[
-        FZNotedSection(@"Album", @[circleActions, shuffle, download, meta, playlistPage], @"Changes show the next time a page opens."),
+        FZNotedSection(@"Album", @[reveal, circleActions, shuffle, download, meta, playlistPage], @"Changes show the next time a page opens."),
     ]];
     return [[FZModPage alloc] initWithTitle:@"Redesigned pages" intro:nil sections:sections footer:nil];
 }

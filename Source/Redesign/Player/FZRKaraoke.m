@@ -5,6 +5,7 @@
 #import "Redesign/Player/FZRKaraoke.h"
 #import "Settings/Kit/FZKitCore.h"
 
+NSString *const FZRKeyLyricsAlone = @"fz.lyrics.alone";
 NSString *const FZRKeyLyricsWords = @"fz.lyrics.words";
 NSString *const FZRKeyLyricsSimulate = @"fz.lyrics.simulateWords";
 NSString *const FZRKeyLyricsTranslation = @"fz.lyrics.translation";
