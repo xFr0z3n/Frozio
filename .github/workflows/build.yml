@@ -146,6 +146,65 @@ jobs:
             exit 1
           fi
 
+      # The offline lyrics translator (Google's ML Kit, from FrozenMusic's workflow): our small wrapper with ML Kit linked
+      # in, built as its own framework, put in the app's Frameworks folder without a load command; Frozio loads it when
+      # it translates. Built once per change of Translate/MLKit and kept in the cache. A failure here leaves it out:
+      # Frozio then translates online only.
+      - name: Cache offline translator (ML Kit)
+        id: mlkit-cache
+        uses: actions/cache@v5.0.3
+        with:
+          path: ~/mlkit-out
+          key: mlkit-${{ hashFiles('main/Translate/MLKit/**') }}-v1
+      - name: Build offline translator (ML Kit)
+        if: steps.mlkit-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install xcodegen
+          rm -rf "$RUNNER_TEMP/mltranslate" && mkdir -p "$RUNNER_TEMP/mltranslate" && cd "$RUNNER_TEMP/mltranslate"
+          cp "$GITHUB_WORKSPACE/main/Translate/MLKit/FZMLTranslator.h" "$GITHUB_WORKSPACE/main/Translate/MLKit/FZMLTranslator.m" .
+          cat > project.yml <<'YML'
+          name: FrozioMLTranslate
+          options:
+            deploymentTarget:
+              iOS: "15.5"
+          targets:
+            FrozioMLTranslate:
+              type: framework
+              platform: iOS
+              sources: [FZMLTranslator.h, FZMLTranslator.m]
+              scheme: {}
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: app.frozio.mltranslate
+                  GENERATE_INFOPLIST_FILE: YES
+                  CODE_SIGNING_ALLOWED: NO
+                  ARCHS: arm64
+                  OTHER_LDFLAGS: "$(inherited) -ObjC"
+          YML
+          cat > Podfile <<'POD'
+          platform :ios, '15.5'
+          use_frameworks! :linkage => :static
+          target 'FrozioMLTranslate' do
+            pod 'GoogleMLKit/Translate'
+          end
+          POD
+          xcodegen generate
+          pod install
+          xcodebuild -workspace FrozioMLTranslate.xcworkspace -scheme FrozioMLTranslate -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" build
+          FW="build/Release-iphoneos/FrozioMLTranslate.framework"
+          # The pods' resource bundles go inside the framework (ML Kit looks for them next to its code).
+          find Pods -name "*.bundle" -type d -not -path "*/_CodeSignature/*" -prune -print | while read -r bundle; do
+            cp -R "$bundle" "$FW/"
+          done
+          otool -L "$FW/FrozioMLTranslate"
+          rm -rf ~/mlkit-out && mkdir -p ~/mlkit-out && cp -R "$FW" ~/mlkit-out/
+
       - name: Fetch IPA
         env:
           GH_TOKEN: ${{ github.token }}
@@ -207,6 +266,14 @@ jobs:
           # Binary already has LC_RPATH @executable_path/Frameworks (Phase 0, ipsw macho info cmd 068).
           "$INSERT_DYLIB" --inplace --all-yes "@rpath/Frozio.dylib" "$APP/$EXE"
           otool -L "$APP/$EXE" | grep Frozio
+          # The offline translator, when it was built (no load command: Frozio loads it itself).
+          if [ -f ~/mlkit-out/FrozioMLTranslate.framework/FrozioMLTranslate ]; then
+            rm -rf "$APP/Frameworks/FrozioMLTranslate.framework"
+            cp -R ~/mlkit-out/FrozioMLTranslate.framework "$APP/Frameworks/"
+            echo "offline translator added"
+          else
+            echo "::warning::offline translator not built; Frozio translates online only"
+          fi
 
       - name: Install app icons (asset catalog; loose-PNG fallback)
         run: |
@@ -429,7 +496,8 @@ jobs:
           DEBUG: ${{ inputs.debug }}
         run: |
           [ -n "$IPA_URL" ] && echo "::add-mask::$IPA_URL"
-          case "$RUNNER" in macos-latest) NEXT=macos-26-intel ;; macos-26-intel) NEXT=macos-15 ;; *) NEXT=macos-latest ;; esac
+          # Intel Macs compile Homebrew's tools from source and run out of time (2026-12-15): Apple-silicon images only.
+          case "$RUNNER" in macos-latest) NEXT=macos-15 ;; *) NEXT=macos-latest ;; esac
           LIMIT=300; END=$((SECONDS + 25 * 60))
           while [ $SECONDS -lt $END ]; do
             JOB="$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \

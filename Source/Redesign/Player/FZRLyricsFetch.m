@@ -9,6 +9,7 @@
 #import "Lyrics/Taurus/LyricsSources.h"
 #import "Lyrics/Retrine/RTKit.h"
 #import "Lyrics/Retrine/RTTranslate.h"
+#import "Lyrics/FZLyricsTranslator.h"
 #import <objc/runtime.h>
 #import "Core/FZLog.h"
 
@@ -485,7 +486,7 @@ void FZRTranslateLyrics(NSString *songID, void (^done)(BOOL translated)) {
     objc_setAssociatedObject(lyrics, kTranslatedInto, target, OBJC_ASSOCIATION_COPY_NONATOMIC);
     NSMutableArray<NSString *> *texts = [NSMutableArray array];
     for (SGKaraokeLine *line in lines) [texts addObject:SGKaraokeLineText(line) ?: @""];
-    FZGoogleTranslate(texts, target, ^(NSArray<NSString *> *translated) {
+    FZTranslateTexts(texts, target, ^(NSArray<NSString *> *translated) {
         if (translated.count != lines.count) { objc_setAssociatedObject(lyrics, kTranslatedInto, nil, OBJC_ASSOCIATION_COPY_NONATOMIC); done(NO); return; }
         NSMutableArray<SGKaraokeLine *> *copies = [NSMutableArray array];
         BOOL any = NO;
