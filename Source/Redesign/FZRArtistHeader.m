@@ -16,7 +16,7 @@
 
 NSString *const FZRKeyArtistHeader = @"fz.redesign.artist.header";
 
-static char kHeaderKey, kExtraKey, kLoadedKey, kLovedKey, kNameKey;
+static char kHeaderKey, kExtraKey, kLoadedKey, kLovedKey, kNameKey, kInfoKey;
 
 static NSString *pageString(UIViewController *vc, NSString *path) {
     Class bridge = NSClassFromString(@"FZNaviMus");
@@ -58,13 +58,30 @@ static NSString *countText(NSInteger count, NSString *one, NSString *many) {
     return [NSString stringWithFormat:@"%@ %@", [number stringFromNumber:@(count)], count == 1 ? one : many];
 }
 
+// NaviMus's own line under the name ("192 Albums • 1.070 Songs • 45 hrs, 19 min", "1 Song • 2 min"): the same
+// words as before, counted NaviMus's way (songs it's only featured on too).
+static NSString *naviMusInfo(UIViewController *vc) {
+    for (id element in FZRAccessibilityElementsIn(vc.view)) {
+        NSString *label = [element accessibilityLabel];
+        // A count first ("192 Albums…", "1 Song…"), short, naming songs or albums.
+        if (!label.length || label.length > 60 || ![NSCharacterSet.decimalDigitCharacterSet characterIsMember:[label characterAtIndex:0]]) continue;
+        BOOL counts = [label rangeOfString:@"Song" options:NSCaseInsensitiveSearch].location != NSNotFound
+                      || [label rangeOfString:@"Album" options:NSCaseInsensitiveSearch].location != NSNotFound;
+        if (!counts) continue;
+        if ([element accessibilityTraits] & UIAccessibilityTraitButton) continue;
+        return label;
+    }
+    return nil;
+}
+
 static void refresh(UIViewController *vc, UIImage *picture) {
     UIView *header = objc_getAssociatedObject(vc, &kHeaderKey);
     NSDictionary *data = objc_getAssociatedObject(vc, &kLoadedKey);
     NSString *name = objc_getAssociatedObject(vc, &kNameKey);
     if (!header) return;
-    NSString *info = nil;
-    if (data) {
+    objc_setAssociatedObject(vc, &kInfoKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSString *info = naviMusInfo(vc);
+    if (!info && data) {
         NSArray *albums = [data[@"album"] isKindOfClass:NSArray.class] ? data[@"album"] : @[];
         NSInteger songs = 0, seconds = 0;
         for (NSDictionary *album in albums) {
@@ -168,6 +185,11 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
         FZLog("artist header: on %@", objc_getAssociatedObject(vc, &kNameKey) ?: @"?");
     }
     if (header.superview != list) [list addSubview:header];
+    if (!objc_getAssociatedObject(vc, &kInfoKey) && naviMusInfo(vc)) {
+        objc_setAssociatedObject(vc, &kInfoKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        refresh(vc, nil);
+        objc_setAssociatedObject(vc, &kInfoKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     if (!cell) return;   // scrolled away: the header stays where it was put
     CGFloat width = list.bounds.size.width;
     CGFloat extra = [objc_getAssociatedObject(vc, &kExtraKey) doubleValue];

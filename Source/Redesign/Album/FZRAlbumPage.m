@@ -1119,6 +1119,16 @@ UIView *FZRArtistHeaderMake(void) {
     header.meta.hidden = YES;
     [header.download setSymbol:@"heart"];
     header.download.accessibilityLabel = @"Love";
+    // No picture (yet, or none on the server): NaviMus's star on grey, until one comes.
+    header.picture.backgroundColor = [UIColor colorWithWhite:0.86 alpha:1];
+    UIImageView *star = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"star.fill"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:120 weight:UIImageSymbolWeightRegular]]];
+    star.tintColor = UIColor.whiteColor;
+    star.contentMode = UIViewContentModeCenter;
+    star.tag = 4242;
+    star.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    star.frame = header.picture.bounds;
+    [header.picture addSubview:star];
     return header;
 }
 
@@ -1129,7 +1139,11 @@ CGFloat FZRArtistHeaderHeight(UIView *header, CGFloat width) {
 void FZRArtistHeaderSet(UIView *view, UIImage *picture, NSString *name, NSString *info, BOOL loved) {
     if (![view isKindOfClass:FZRAlbumHeader.class]) return;
     FZRAlbumHeader *header = (FZRAlbumHeader *)view;
-    if (picture) header.picture.image = picture;
+    if (picture) {
+        header.picture.image = picture;
+        header.picture.backgroundColor = UIColor.blackColor;
+        [header.picture viewWithTag:4242].hidden = YES;
+    }
     header.title.text = name;
     header.artist.text = info;
     header.artist.accessibilityTraits = UIAccessibilityTraitStaticText;
