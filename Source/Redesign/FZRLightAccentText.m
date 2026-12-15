@@ -38,22 +38,33 @@ static BOOL pillIsLight(UIView *pill) {
     CFTimeInterval now = CACurrentMediaTime();
     NSNumber *checked = objc_getAssociatedObject(pill, &kPillCheckedKey);
     if (checked && now - checked.doubleValue < 1.0) return [objc_getAssociatedObject(pill, &kPillLightKey) boolValue];
-    // SwiftUI draws the fill in the pill's container (the hit-testing view itself draws nothing): that container is
-    // rendered at one point near the pill's left end, where no label sits.
-    UIView *host = pill.superview ?: pill;
-    CGPoint point = [pill convertPoint:CGPointMake(MIN(8, pill.bounds.size.width / 4), pill.bounds.size.height / 2) toView:host];
-    unsigned char pixel[4] = {0};
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
-    BOOL light = NO;
-    if (context) {
+    // SwiftUI draws the fill in one of the pill's containers (the hit-testing view itself draws nothing): the nearest
+    // that draws anything there is rendered at one point near the pill's left end, where no label sits. On a
+    // playlist's page it's the pill's own container; on the artist page's header one further up (device, build 91).
+    BOOL light = NO, found = NO;
+    UIView *host = pill.superview;
+    for (NSUInteger level = 0; host && level < 4 && !found; level++, host = host.superview) {
+        if (host.bounds.size.height > 2000 || [host isKindOfClass:UIWindow.class]) break;
+        CGPoint point = [pill convertPoint:CGPointMake(MIN(8, pill.bounds.size.width / 4), pill.bounds.size.height / 2) toView:host];
+        unsigned char pixel[4] = {0};
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(space);
+        if (!context) break;
         CGContextTranslateCTM(context, -point.x, -point.y);
         [host.layer renderInContext:context];
         CGContextRelease(context);
         CGFloat alpha = pixel[3] / 255.0;
-        if (alpha > 0.5) light = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0 / alpha > 0.75;
+        if (alpha <= 0.5) continue;
+        found = YES;
+        light = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0 / alpha > 0.75;
+#ifdef FROZIO_DEBUG
+        if (!objc_getAssociatedObject(pill, &kPillCheckedKey)) FZLog("light accent pills: pill %@ is %@ (read %lu up)", NSStringFromCGRect([pill convertRect:pill.bounds toView:nil]), light ? @"light" : @"dark", (unsigned long)level + 1);
+#endif
     }
+#ifdef FROZIO_DEBUG
+    if (!found && !objc_getAssociatedObject(pill, &kPillCheckedKey)) FZLog("light accent pills: pill %@ has no fill in its 4 nearest containers", NSStringFromCGRect([pill convertRect:pill.bounds toView:nil]));
+#endif
     objc_setAssociatedObject(pill, &kPillCheckedKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(pill, &kPillLightKey, @(light), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return light;
