@@ -15,7 +15,55 @@ import UIKit
 @objc(FZHarnessStandIn)
 final class FZHarnessStandIn: NSObject {
     @objc static func makeRoot() -> UIViewController {
-        UIHostingController(rootView: StandInRoot())
+        if UserDefaults.standard.bool(forKey: "FZHarnessYearGrid") { return YearGridController() }
+        return UIHostingController(rootView: StandInRoot())
+    }
+}
+
+// NaviMus's byYear album grid: a diffable data source keyed by the year as a String, sections oldest first, and its
+// own index titles (Arpeggi.GenericCollectionView.GenericCollectionDataSource<Album, AlbumCardView>).
+final class GenericCollectionDataSourceAlbum: UICollectionViewDiffableDataSource<String, Int> {
+    override func indexTitles(for collectionView: UICollectionView) -> [String]? { snapshot().sectionIdentifiers.sorted() }
+}
+
+final class YearGridController: UIViewController {
+    private var source: GenericCollectionDataSourceAlbum!
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let layout = UICollectionViewFlowLayout()
+        layout.itemSize = CGSize(width: 160, height: 60)
+        layout.headerReferenceSize = CGSize(width: 300, height: 30)
+        let grid = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
+        grid.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        grid.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+        grid.register(UICollectionReusableView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "header")
+        view.addSubview(grid)
+        source = GenericCollectionDataSourceAlbum(collectionView: grid) { grid, path, item in
+            let cell = grid.dequeueReusableCell(withReuseIdentifier: "cell", for: path)
+            cell.backgroundColor = .systemTeal
+            return cell
+        }
+        source.supplementaryViewProvider = { [weak self] grid, kind, path in
+            let header = grid.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "header", for: path)
+            header.subviews.forEach { $0.removeFromSuperview() }
+            let label = UILabel(frame: header.bounds)
+            label.text = self?.source.snapshot().sectionIdentifiers[path.section]
+            header.addSubview(label)
+            return header
+        }
+        var snapshot = NSDiffableDataSourceSnapshot<String, Int>()
+        for year in 2017...2026 {
+            snapshot.appendSections(["\(year)"])
+            snapshot.appendItems(Array((year * 10)..<(year * 10 + 3)), toSection: "\(year)")
+        }
+        source.apply(snapshot, animatingDifferences: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            NSLog("[harness] year grid sections: %@", self.source.snapshot().sectionIdentifiers.joined(separator: ","))
+            NSLog("[harness] year grid index: %@", (grid.dataSource?.indexTitles?(for: grid) ?? []).joined(separator: ","))
+            let header = grid.supplementaryView(forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: 0))
+            NSLog("[harness] year grid first header: %@", (header?.subviews.first as? UILabel)?.text ?? "nil")
+        }
     }
 }
 

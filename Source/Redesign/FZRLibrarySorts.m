@@ -216,7 +216,7 @@ static void fz_setURL(NSMutableURLRequest *self, SEL _cmd, NSURL *url) {
 // server sent (device, build 92: Year (newest first) opened at 2017). The grid is a UICollectionViewDiffableDataSource
 // (Arpeggi.GenericCollectionView.GenericCollectionDataSource<Album, AlbumCardView>) keyed by the year as a String, so the
 // snapshot's sections are put newest first as UIKit applies it, and the index bar on the right follows them.
-static IMP fz_origApplyAnimCompletion, fz_origApplyAnim, fz_origApplyCompletion, fz_origApply, fz_origReloadCompletion, fz_origReload, fz_origIndexTitles;
+static IMP fz_origFunnel, fz_origFunnel2, fz_origApplyAnimCompletion, fz_origApplyAnim, fz_origApplyCompletion, fz_origApply, fz_origReloadCompletion, fz_origReload, fz_origIndexTitles;
 static char kYearOrderKey;
 static NSMutableSet<NSString *> *sHookedIndexClasses;
 
@@ -256,7 +256,6 @@ static void hookIndexTitles(UICollectionView *collectionView) {
 
 static id newestYearsFirst(id impl, id snapshot) {
     UICollectionView *collectionView = nil;
-    @try { collectionView = [impl valueForKey:@"_collectionView"]; } @catch (NSException *e) { return snapshot; }
     if (![collectionView isKindOfClass:UICollectionView.class] || !snapshot) return snapshot;
     NSString *source = NSStringFromClass([collectionView.dataSource class]);
     if (![source containsString:@"GenericCollectionDataSource"] || ![source containsString:@"Album"]) return snapshot;
@@ -307,6 +306,13 @@ static void fz_reload(id self, SEL _cmd, id snapshot) {
     ((void (*)(id, SEL, id))fz_origReload)(self, _cmd, newestYearsFirst(self, snapshot));
 }
 
+static void fz_funnel(id self, SEL _cmd, id snapshot, id animator, id provider, BOOL animated, id completion) {
+    ((void (*)(id, SEL, id, id, id, BOOL, id))fz_origFunnel)(self, _cmd, newestYearsFirst(self, snapshot), animator, provider, animated, completion);
+}
+static void fz_funnel2(id self, SEL _cmd, id snapshot, id provider) {
+    ((void (*)(id, SEL, id, id))fz_origFunnel2)(self, _cmd, newestYearsFirst(self, snapshot), provider);
+}
+
 static void installYearOrder(void) {
     Class impl = NSClassFromString(@"__UIDiffableDataSource");
     if (!impl) { FZLogError("library: no __UIDiffableDataSource; year sections stay oldest first"); return; }
@@ -317,7 +323,10 @@ static void installYearOrder(void) {
     hooked += FZHookInstanceMethod(impl, @selector(applyDifferencesFromSnapshot:), "v@:@", (IMP)fz_apply, &fz_origApply, "library.sorts.yearApply4");
     hooked += FZHookInstanceMethod(impl, @selector(reloadFromSnapshot:completion:), "v@:@@?", (IMP)fz_reloadCompletion, &fz_origReloadCompletion, "library.sorts.yearReload1");
     hooked += FZHookInstanceMethod(impl, @selector(reloadFromSnapshot:), "v@:@", (IMP)fz_reload, &fz_origReload, "library.sorts.yearReload2");
-    FZLog("library: year order hooks %d of 6", hooked);
+    // Swift's apply(_:animatingDifferences:) goes straight to these (simulator, iOS 26.5: none of the above ran).
+    hooked += FZHookInstanceMethod(impl, NSSelectorFromString(@"_applyDifferencesFromSnapshot:viewPropertyAnimator:customAnimationsProvider:animated:completion:"), "v@:@@@?B@?", (IMP)fz_funnel, &fz_origFunnel, "library.sorts.yearApply5");
+    hooked += FZHookInstanceMethod(impl, NSSelectorFromString(@"_applyDifferencesFromSnapshot:customAnimationsProvider:"), "v@:@@?", (IMP)fz_funnel2, &fz_origFunnel2, "library.sorts.yearApply6");
+    FZLog("library: year order hooks %d of 8", hooked);
 }
 
 void FZInstallLibrarySorts(void) {
