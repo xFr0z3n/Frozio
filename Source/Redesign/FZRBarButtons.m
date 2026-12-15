@@ -112,6 +112,18 @@ static BOOL holdsPicture(UIView *item) {
 
 // Whether the item draws anything: SwiftUI keeps empty toolbar items around (an edit button not shown, a spacer),
 // and those got a glass circle with nothing in it (device, build 80: beside sort and beside ✓ on a playlist).
+// A layer that shows something: its own picture or colour, or a sublayer's (SwiftUI draws text and glyphs into
+// layers of a hosting view that has no subviews).
+static BOOL layerDraws(CALayer *layer, NSUInteger depth) {
+    if (layer.hidden || layer.opacity < 0.01 || depth > 6) return NO;
+    if (layer.contents) return YES;
+    if (layer.backgroundColor && CGColorGetAlpha(layer.backgroundColor) > 0.01) return YES;
+    if ([layer isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)layer).path) return YES;
+    if ([layer isKindOfClass:CATextLayer.class]) return YES;
+    for (CALayer *sub in layer.sublayers) if (layerDraws(sub, depth + 1)) return YES;
+    return NO;
+}
+
 static BOOL drawsSomething(UIView *item) {
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithArray:item.subviews];
     while (queue.count) {
@@ -121,7 +133,9 @@ static BOOL drawsSomething(UIView *item) {
         if ([NSStringFromClass(view.class) rangeOfString:@"MaskView"].location != NSNotFound) continue;
         if ([view isKindOfClass:UIImageView.class]) { if (((UIImageView *)view).image && view.bounds.size.width >= 4) return YES; continue; }
         if ([view isKindOfClass:UILabel.class]) { if (((UILabel *)view).text.length) return YES; continue; }
-        if (!view.subviews.count && view.bounds.size.width >= 4 && view.bounds.size.height >= 4) return YES;
+        // A childless view counts only when it draws: SwiftUI's empty slot (an Edit button not shown) is a bare
+        // 35×44 hosting view, and it got an empty glass circle beside sort (the user, build 85).
+        if (!view.subviews.count) { if (view.bounds.size.width >= 4 && view.bounds.size.height >= 4 && layerDraws(view.layer, 0)) return YES; continue; }
         [queue addObjectsFromArray:view.subviews];
     }
     return NO;
@@ -241,10 +255,11 @@ static void styleBar(UINavigationBar *bar) {
         BOOL lead = group == leading;
         // chroma.pw's spacing (16 pt from the bar's sides, 8 pt apart) once any button of the side has a circle.
         BOOL anyCircle = NO;
-        NSMutableArray<NSNumber *> *roles = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *roles = [NSMutableArray array], *empty = [NSMutableArray array];
         for (NSUInteger i = 0; i < group.count; i++) {
             FZRBarRole role = roleOf(group[i], lead && i == 0, bar);
             [roles addObject:@(role)];
+            [empty addObject:@(role != FZRBarRoleBack && !drawsSomething(group[i]))];
             anyCircle = anyCircle || (glass && circleFor(role));
         }
         CGFloat edge = lead ? 16 : width - 16;
@@ -260,7 +275,8 @@ static void styleBar(UINavigationBar *bar) {
         for (NSUInteger i = 0; i < group.count; i++) {
             UIView *item = group[i];
             FZRBarRole role = (FZRBarRole)roles[i].integerValue;
-            BOOL circled = glass && circleFor(role) && (role == FZRBarRoleBack || drawsSomething(item));
+            BOOL blank = empty[i].boolValue;
+            BOOL circled = glass && circleFor(role) && !blank;
             // Back is always a circle round its chevron; a word ("Edit") gets a capsule.
             CGFloat side = role == FZRBarRoleBack ? kCircle : MAX(kCircle, item.bounds.size.width > 60 ? item.bounds.size.width + 12 : kCircle);
             if (role == FZRBarRoleBack) {
@@ -304,7 +320,8 @@ static void styleBar(UINavigationBar *bar) {
                 shape.hidden = YES;
             }
             CGFloat tx = 0;
-            if (anyCircle) {
+            // An empty slot takes no place: the buttons either side of it sit 8 pt apart, as the rest.
+            if (anyCircle && !blank) {
                 CGFloat target = lead ? edge + side / 2 : edge - side / 2;
                 tx = round(target - baseX(item, bar));
                 edge += lead ? side + 8 : -(side + 8);
