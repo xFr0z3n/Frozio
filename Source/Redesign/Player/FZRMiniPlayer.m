@@ -430,6 +430,8 @@ static void ensureTabBarBackdrop(UITabBar *tabBar) {
         backdrop = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
         backdrop.userInteractionEnabled = NO;
         backdrop.accessibilityElementsHidden = YES;
+        // A dark tint under the blur: the tabs stay readable over a bright cover whatever the blur makes of it.
+        backdrop.contentView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
         UIView *hairline = [UIView new];
         hairline.backgroundColor = FZRHairline();
         hairline.frame = CGRectMake(0, 0, 0, 1.0 / UIScreen.mainScreen.scale);
