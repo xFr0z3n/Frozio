@@ -154,15 +154,19 @@ static NSArray<NSString *> *sampleLines(void) {
 @end
 
 @interface FZRLyricsLookSettingsPage : FZModPage
+@property (nonatomic) BOOL presetPicked;
 @end
 
 @implementation FZRLyricsLookSettingsPage {
     FZRLyricsLookPreview *_preview;
     UIView *_header;
+    NSString *_shown;
 }
+@synthesize presetPicked = _presetPicked;
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    _shown = FZRLyricsLookKey();
     _header = [UIView new];
     _preview = [FZRLyricsLookPreview new];
     [_header addSubview:_preview];
@@ -172,11 +176,22 @@ static NSArray<NSString *> *sampleLines(void) {
 
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 
+// Only the preview and the Preset row's value: the table isn't reloaded, so a slider isn't rebuilt under the finger.
 - (void)lookChanged {
     dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *now = FZRLyricsLookKey();
+        if ([now isEqualToString:self->_shown]) return;
+        self->_shown = now;
         [self->_preview refresh];
         [self sizeHeader];
-        [self.tableView reloadData];
+        NSIndexPath *preset = [NSIndexPath indexPathForRow:0 inSection:0];
+        if ([self.tableView numberOfSections] && [self.tableView numberOfRowsInSection:0])
+            [self.tableView reloadRowsAtIndexPaths:@[preset] withRowAnimation:UITableViewRowAnimationNone];
+        // A preset picked: the sliders show its values.
+        if (self->_presetPicked) {
+            self->_presetPicked = NO;
+            [self.tableView reloadData];
+        }
     });
 }
 
@@ -185,7 +200,9 @@ static NSArray<NSString *> *sampleLines(void) {
     CGFloat inset = 20;
     CGSize fit = [_preview sizeThatFits:CGSizeMake(width - 2 * inset, CGFLOAT_MAX)];
     _preview.frame = CGRectMake(inset, 12, width - 2 * inset, fit.height);
-    _header.frame = CGRectMake(0, 0, width, fit.height + 24);
+    CGRect frame = CGRectMake(0, 0, width, fit.height + 24);
+    if (self.tableView.tableHeaderView == _header && CGRectEqualToRect(_header.frame, frame)) return;
+    _header.frame = frame;
     self.tableView.tableHeaderView = _header;
 }
 
@@ -196,10 +213,14 @@ static NSArray<NSString *> *sampleLines(void) {
 @end
 
 UIViewController *FZRLyricsLookPage(void) {
+    __block __weak FZRLyricsLookSettingsPage *weakPage = nil;
     FZModRow *preset = FZMenuRow(@"Preset", FZRLyricsLookPresetNames(), ^NSString *{
         NSInteger index = FZRLyricsLookPresetIndex(FZRLyricsLookNow());
         return index >= 0 ? FZRLyricsLookPresetNames()[index] : @"Custom";
-    }, ^(NSInteger index) { FZRSetLyricsLook(FZRLyricsLookPreset(index)); });
+    }, ^(NSInteger index) {
+        weakPage.presetPicked = YES;
+        FZRSetLyricsLook(FZRLyricsLookPreset(index));
+    });
     FZModRow *size = FZSliderRow(@"Text size", nil, kLeast.size, kMost.size, 1,
         ^double { return FZRLyricsLookNow().size; },
         ^(double value) { FZRLyricsLook look = FZRLyricsLookNow(); look.size = value; FZRSetLyricsLook(look); },
@@ -216,6 +237,8 @@ UIViewController *FZRLyricsLookPage(void) {
         ^double { return FZRLyricsLookNow().glow; },
         ^(double value) { FZRLyricsLook look = FZRLyricsLookNow(); look.glow = value; FZRSetLyricsLook(look); },
         ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
-    return [[FZRLyricsLookSettingsPage alloc] initWithTitle:@"Lyrics look" intro:nil
+    FZRLyricsLookSettingsPage *page = [[FZRLyricsLookSettingsPage alloc] initWithTitle:@"Lyrics look" intro:nil
         sections:@[FZNotedSection(@"Look", @[preset, size, spacing, blur, glow], @"The player's lyrics change at once. Presets after Retrine's.")] footer:nil];
+    weakPage = page;
+    return page;
 }
