@@ -462,11 +462,11 @@ static void noteStoredLanguage(NSString *songID, NSString *language) {
 void FZRTranslateLyrics(NSString *songID, void (^done)(BOOL translated)) {
     void (^answer)(BOOL) = ^(BOOL translated) { dispatch_async(dispatch_get_main_queue(), ^{ done(translated); }); };
     FZSyncedLyrics *lyrics = FZHidden(FZKeyLyricsGoogleTranslate) && songID.length ? FZRKnownLyrics(songID) : nil;
-    if (!lyrics) { answer(NO); return; }
+    if (!lyrics) { if (FZHidden(FZKeyLyricsGoogleTranslate)) FZLog("translate: %@: no lyrics known yet", songID); answer(NO); return; }
     NSString *target = FZLyricsTranslateTarget();
     // Once per lyrics, language and translator, asked or in flight (another translator may succeed where one didn't).
     NSString *asked = [NSString stringWithFormat:@"%@/%ld", target, (long)FZLyricsTranslatorChosen()];
-    if ([objc_getAssociatedObject(lyrics, kTranslatedInto) isEqual:asked]) { answer(NO); return; }
+    if ([objc_getAssociatedObject(lyrics, kTranslatedInto) isEqual:asked]) { FZLog("translate: %@: already asked (%@)", songID, asked); answer(NO); return; }
     NSArray<SGKaraokeLine *> *lines = lyrics.karaokeLines;
     if (!lines.count) {
         NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
@@ -475,15 +475,16 @@ void FZRTranslateLyrics(NSString *songID, void (^done)(BOOL translated)) {
         lines = SGKaraokeEstimatedLines(starts, texts);
     }
     // The source's own translation is kept.
-    for (SGKaraokeLine *line in lines) if (line.translation.length && !line.translationMade) { answer(NO); return; }
+    for (SGKaraokeLine *line in lines) if (line.translation.length && !line.translationMade) { FZLog("translate: %@: the source's own translation", songID); answer(NO); return; }
     // Translated before (a saved copy) into this language: nothing to do. objc's note is lost across launches, so the
     // saved copy keeps the language too.
     if ([storedLanguage(songID) isEqualToString:target] && lines.firstObject && [lines indexOfObjectPassingTest:^BOOL(SGKaraokeLine *l, NSUInteger i, BOOL *stop) { return l.translationMade; }] != NSNotFound) {
         objc_setAssociatedObject(lyrics, kTranslatedInto, asked, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        FZLog("translate: %@: saved translation into %@", songID, target);
         answer(NO);
         return;
     }
-    if (!lines.count) { answer(NO); return; }
+    if (!lines.count) { FZLog("translate: %@: no lines", songID); answer(NO); return; }
     objc_setAssociatedObject(lyrics, kTranslatedInto, asked, OBJC_ASSOCIATION_COPY_NONATOMIC);
     NSMutableArray<NSString *> *texts = [NSMutableArray array];
     for (SGKaraokeLine *line in lines) [texts addObject:SGKaraokeLineText(line) ?: @""];
