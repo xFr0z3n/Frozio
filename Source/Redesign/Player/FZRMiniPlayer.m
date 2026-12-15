@@ -415,9 +415,42 @@ static FZRMiniBar *barOf(UITabBarController *tabs) {
 
 // SwiftUI can make NaviMus's tab bar transparent (its backdrop came from the band now hidden): the redesign's
 // material goes back on before iOS 26 whenever the bar has no background of its own.
+static char kTabBackdropKey;
+
+// SwiftUI leaves NaviMus's tab bar with an empty background (`_UIBarBackground` without its material, device build
+// 90): the page showed through the tabs. Frozio's own material sits behind the buttons, as chroma.pw's bar on iOS 17.
+static void ensureTabBarBackdrop(UITabBar *tabBar) {
+    UIView *background = nil;
+    for (UIView *sub in tabBar.subviews) if ([NSStringFromClass(sub.class) isEqualToString:@"_UIBarBackground"]) background = sub;
+    UIVisualEffectView *backdrop = objc_getAssociatedObject(tabBar, &kTabBackdropKey);
+    BOOL own = NO;   // whether UIKit draws a material of its own
+    for (UIView *sub in background.subviews) if ([sub isKindOfClass:UIVisualEffectView.class] && !sub.hidden && sub.alpha > 0.01) own = YES;
+    if (own || !background) { backdrop.hidden = YES; return; }
+    if (!backdrop) {
+        backdrop = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
+        backdrop.userInteractionEnabled = NO;
+        backdrop.accessibilityElementsHidden = YES;
+        UIView *hairline = [UIView new];
+        hairline.backgroundColor = FZRHairline();
+        hairline.frame = CGRectMake(0, 0, 0, 1.0 / UIScreen.mainScreen.scale);
+        hairline.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        [backdrop.contentView addSubview:hairline];
+        objc_setAssociatedObject(tabBar, &kTabBackdropKey, backdrop, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        FZLog("player: the tab bar had no material; Frozio's put behind it");
+    }
+    if (backdrop.superview != tabBar || [tabBar.subviews indexOfObject:backdrop] != [tabBar.subviews indexOfObject:background] + 1) {
+        [tabBar insertSubview:backdrop aboveSubview:background];
+    }
+    CGRect frame = background.frame;
+    if (!CGRectEqualToRect(backdrop.frame, frame)) backdrop.frame = frame;
+    for (UIView *sub in backdrop.contentView.subviews) sub.frame = CGRectMake(0, 0, frame.size.width, sub.frame.size.height);
+    backdrop.hidden = NO;
+}
+
 static void ensureTabBarBackground(UITabBar *tabBar) {
     UITabBarAppearance *look = FZRTabBarLook();
     if (!look || !tabBar) return;
+    ensureTabBarBackdrop(tabBar);
     for (UITabBarAppearance *appearance in @[tabBar.standardAppearance ?: NSNull.null, tabBar.scrollEdgeAppearance ?: NSNull.null]) {
         BOOL bare = [appearance isKindOfClass:NSNull.class]
             || (!((UITabBarAppearance *)appearance).backgroundEffect && CGColorGetAlpha(((UITabBarAppearance *)appearance).backgroundColor.CGColor) < 0.5
