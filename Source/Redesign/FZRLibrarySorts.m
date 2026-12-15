@@ -256,6 +256,11 @@ static void hookIndexTitles(UICollectionView *collectionView) {
 
 static id newestYearsFirst(id impl, id snapshot) {
     UICollectionView *collectionView = nil;
+#ifdef FROZIO_DEBUG
+    static NSUInteger anySeen;
+    if (anySeen++ < 40) FZLog("library: diffable apply cv=%@ source=%@ sections=%lu", NSStringFromClass([collectionView class]),
+        NSStringFromClass([[collectionView valueForKey:@"dataSource"] class]), (unsigned long)([snapshot respondsToSelector:@selector(sectionIdentifiers)] ? [[snapshot sectionIdentifiers] count] : 0));
+#endif
     if (![collectionView isKindOfClass:UICollectionView.class] || !snapshot) return snapshot;
     NSString *source = NSStringFromClass([collectionView.dataSource class]);
     if (![source containsString:@"GenericCollectionDataSource"] || ![source containsString:@"Album"]) return snapshot;
