@@ -210,7 +210,118 @@ static void fz_setURL(NSMutableURLRequest *self, SEL _cmd, NSURL *url) {
     ((void (*)(id, SEL, NSURL *))fz_origSetURL)(self, _cmd, fixed ?: url);
 }
 
+#pragma mark - newest years first
+
+// NaviMus groups its byYear album grid into a section per year and always lists them oldest first, whatever order the
+// server sent (device, build 92: Year (newest first) opened at 2017). The grid is a UICollectionViewDiffableDataSource
+// (Arpeggi.GenericCollectionView.GenericCollectionDataSource<Album, AlbumCardView>) keyed by the year as a String, so the
+// snapshot's sections are put newest first as UIKit applies it, and the index bar on the right follows them.
+static IMP fz_origApplyAnimCompletion, fz_origApplyAnim, fz_origApplyCompletion, fz_origApply, fz_origReloadCompletion, fz_origReload, fz_origIndexTitles;
+static char kYearOrderKey;
+static NSMutableSet<NSString *> *sHookedIndexClasses;
+
+static BOOL isYear(id identifier) {
+    NSString *text = [identifier description];
+    if (text.length != 4) return NO;
+    for (NSUInteger i = 0; i < 4; i++) if (![NSCharacterSet.decimalDigitCharacterSet characterIsMember:[text characterAtIndex:i]]) return NO;
+    return YES;
+}
+
+static NSArray *fz_indexTitles(id self, SEL _cmd, UICollectionView *collectionView) {
+    NSArray *titles = ((NSArray *(*)(id, SEL, id))fz_origIndexTitles)(self, _cmd, collectionView);
+    NSArray *order = objc_getAssociatedObject(collectionView, &kYearOrderKey);
+    if (!order || titles.count < 2) return titles;
+    NSMutableArray *ordered = [NSMutableArray array];
+    for (id identifier in order) if ([titles containsObject:[identifier description]]) [ordered addObject:[identifier description]];
+    for (NSString *title in titles) if (![ordered containsObject:title]) [ordered addObject:title];
+    return ordered.count == titles.count ? ordered : titles;
+}
+
+static void hookIndexTitles(UICollectionView *collectionView) {
+    Class cls = [collectionView.dataSource class];
+    NSString *name = NSStringFromClass(cls);
+    if (!cls || [sHookedIndexClasses containsObject:name]) return;
+    if (!sHookedIndexClasses) sHookedIndexClasses = [NSMutableSet set];
+    [sHookedIndexClasses addObject:name];
+    // One class so far (the Album grid); its own override is hooked, so others keep theirs.
+    if (fz_origIndexTitles) return;
+    Method own = NULL;
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    for (unsigned int i = 0; i < count; i++) if (method_getName(methods[i]) == @selector(indexTitlesForCollectionView:)) own = methods[i];
+    free(methods);
+    if (!own) return;
+    FZHookInstanceMethod(cls, @selector(indexTitlesForCollectionView:), "@@:@", (IMP)fz_indexTitles, &fz_origIndexTitles, "library.sorts.yearIndex");
+}
+
+static id newestYearsFirst(id impl, id snapshot) {
+    UICollectionView *collectionView = nil;
+    @try { collectionView = [impl valueForKey:@"_collectionView"]; } @catch (NSException *e) { return snapshot; }
+    if (![collectionView isKindOfClass:UICollectionView.class] || !snapshot) return snapshot;
+    NSString *source = NSStringFromClass([collectionView.dataSource class]);
+    if (![source containsString:@"GenericCollectionDataSource"] || ![source containsString:@"Album"]) return snapshot;
+    BOOL active = FZEnabled(FZKeyLibrarySorts) && [storedType() isEqualToString:@"byYear"] && FZFlag(kYearNewestFirst, YES);
+    NSArray *sections = [snapshot respondsToSelector:@selector(sectionIdentifiers)] ? [snapshot sectionIdentifiers] : nil;
+    NSUInteger years = 0;
+    for (id identifier in sections) if (isYear(identifier)) years++;
+    if (!active || sections.count < 2 || years < sections.count / 2 + 1) {
+        objc_setAssociatedObject(collectionView, &kYearOrderKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return snapshot;
+    }
+    NSMutableArray *ordered = [NSMutableArray array];
+    for (id identifier in sections) if (isYear(identifier)) [ordered addObject:identifier];
+    [ordered sortUsingComparator:^NSComparisonResult(id a, id b) { return [[b description] compare:[a description]]; }];
+    for (id identifier in sections) if (!isYear(identifier)) [ordered addObject:identifier];
+    hookIndexTitles(collectionView);
+    objc_setAssociatedObject(collectionView, &kYearOrderKey, ordered, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ([ordered isEqualToArray:sections]) return snapshot;
+    id copy = [snapshot copy];
+    @try {
+        [copy moveSectionWithIdentifier:ordered.firstObject beforeSectionWithIdentifier:[copy sectionIdentifiers].firstObject];
+        for (NSUInteger i = 1; i < ordered.count; i++) [copy moveSectionWithIdentifier:ordered[i] afterSectionWithIdentifier:ordered[i - 1]];
+    } @catch (NSException *e) {
+        FZLogError("library: year sections couldn't be reordered (%@: %@)", e.name, e.reason);
+        return snapshot;
+    }
+    static NSUInteger logged;
+    if (logged++ < 3) FZLog("library: %lu year sections newest first (%@ … %@)", (unsigned long)ordered.count, [ordered.firstObject description], [ordered.lastObject description]);
+    return copy;
+}
+
+static void fz_applyAnimCompletion(id self, SEL _cmd, id snapshot, BOOL animated, id completion) {
+    ((void (*)(id, SEL, id, BOOL, id))fz_origApplyAnimCompletion)(self, _cmd, newestYearsFirst(self, snapshot), animated, completion);
+}
+static void fz_applyAnim(id self, SEL _cmd, id snapshot, BOOL animated) {
+    ((void (*)(id, SEL, id, BOOL))fz_origApplyAnim)(self, _cmd, newestYearsFirst(self, snapshot), animated);
+}
+static void fz_applyCompletion(id self, SEL _cmd, id snapshot, id completion) {
+    ((void (*)(id, SEL, id, id))fz_origApplyCompletion)(self, _cmd, newestYearsFirst(self, snapshot), completion);
+}
+static void fz_apply(id self, SEL _cmd, id snapshot) {
+    ((void (*)(id, SEL, id))fz_origApply)(self, _cmd, newestYearsFirst(self, snapshot));
+}
+static void fz_reloadCompletion(id self, SEL _cmd, id snapshot, id completion) {
+    ((void (*)(id, SEL, id, id))fz_origReloadCompletion)(self, _cmd, newestYearsFirst(self, snapshot), completion);
+}
+static void fz_reload(id self, SEL _cmd, id snapshot) {
+    ((void (*)(id, SEL, id))fz_origReload)(self, _cmd, newestYearsFirst(self, snapshot));
+}
+
+static void installYearOrder(void) {
+    Class impl = NSClassFromString(@"__UIDiffableDataSource");
+    if (!impl) { FZLogError("library: no __UIDiffableDataSource; year sections stay oldest first"); return; }
+    int hooked = 0;
+    hooked += FZHookInstanceMethod(impl, @selector(applyDifferencesFromSnapshot:animatingDifferences:completion:), "v@:@B@?", (IMP)fz_applyAnimCompletion, &fz_origApplyAnimCompletion, "library.sorts.yearApply1");
+    hooked += FZHookInstanceMethod(impl, @selector(applyDifferencesFromSnapshot:animatingDifferences:), "v@:@B", (IMP)fz_applyAnim, &fz_origApplyAnim, "library.sorts.yearApply2");
+    hooked += FZHookInstanceMethod(impl, @selector(applyDifferencesFromSnapshot:completion:), "v@:@@?", (IMP)fz_applyCompletion, &fz_origApplyCompletion, "library.sorts.yearApply3");
+    hooked += FZHookInstanceMethod(impl, @selector(applyDifferencesFromSnapshot:), "v@:@", (IMP)fz_apply, &fz_origApply, "library.sorts.yearApply4");
+    hooked += FZHookInstanceMethod(impl, @selector(reloadFromSnapshot:completion:), "v@:@@?", (IMP)fz_reloadCompletion, &fz_origReloadCompletion, "library.sorts.yearReload1");
+    hooked += FZHookInstanceMethod(impl, @selector(reloadFromSnapshot:), "v@:@", (IMP)fz_reload, &fz_origReload, "library.sorts.yearReload2");
+    FZLog("library: year order hooks %d of 6", hooked);
+}
+
 void FZInstallLibrarySorts(void) {
+    installYearOrder();
     BOOL menu = FZHookInstanceMethod(UIMenu.class, @selector(children), "@@:", (IMP)fz_children, &fz_origChildren, "library.sorts.menu");
     BOOL init = FZHookInstanceMethod(NSURLRequest.class, @selector(initWithURL:cachePolicy:timeoutInterval:), "@@:@Qd",
                                      (IMP)fz_requestInit, &fz_origRequestInit, "library.sorts.request");
