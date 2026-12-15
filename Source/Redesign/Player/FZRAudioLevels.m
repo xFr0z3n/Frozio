@@ -167,6 +167,26 @@ static AVAudioMix *withTaps(AVAudioMix *mix, AVAssetTrack *track) {
     return result;
 }
 
+static IMP fz_origSetRate, fz_origSetDefaultRate, fz_origPlayAtRate;
+static double sNaviMusSpeed;
+double FZRNaviMusSpeed(void) { return sNaviMusSpeed; }
+static void noteRate(AVPlayer *player, float rate) {
+    // Frozio's animated covers loop muted: only NaviMus's own players count.
+    if (rate > 0.01 && !player.muted) sNaviMusSpeed = rate;
+}
+static void fz_setRate(AVPlayer *self, SEL _cmd, float rate) {
+    ((void (*)(id, SEL, float))fz_origSetRate)(self, _cmd, rate);
+    noteRate(self, rate);
+}
+static void fz_setDefaultRate(AVPlayer *self, SEL _cmd, float rate) {
+    ((void (*)(id, SEL, float))fz_origSetDefaultRate)(self, _cmd, rate);
+    noteRate(self, rate);
+}
+static void fz_playAtRate(AVPlayer *self, SEL _cmd, float rate) {
+    ((void (*)(id, SEL, float))fz_origPlayAtRate)(self, _cmd, rate);
+    noteRate(self, rate);
+}
+
 static void fz_setAudioMix(AVPlayerItem *self, SEL _cmd, AVAudioMix *mix) {
     AVAudioMix *use = mix;
     if (mix && FZEnabled(FZRKeyAudioTap)) {
@@ -221,6 +241,10 @@ void FZInstallAudioLevels(void) {
     BOOL items = FZHookInstanceMethod(AVQueuePlayer.class, @selector(initWithItems:), "@@:@", (IMP)fz_initWithItems, &fz_origInitItems, "audio.initItems");
     // Not on every iOS (the harness's iOS 26 has it elsewhere); NaviMus's queue player goes through the two above.
     BOOL replace = FZHookInstanceMethod(AVPlayer.class, @selector(replaceCurrentItemWithItem:), "v@:@", (IMP)fz_replaceCurrentItem, &fz_origReplace, "audio.replace");
+    FZHookInstanceMethod(AVPlayer.class, @selector(setRate:), "v@:f", (IMP)fz_setRate, &fz_origSetRate, "audio.rate");
+    if ([AVPlayer instancesRespondToSelector:@selector(setDefaultRate:)])
+        FZHookInstanceMethod(AVPlayer.class, @selector(setDefaultRate:), "v@:f", (IMP)fz_setDefaultRate, &fz_origSetDefaultRate, "audio.defaultRate");
+    FZHookInstanceMethod(AVPlayer.class, @selector(playImmediatelyAtRate:), "v@:f", (IMP)fz_playAtRate, &fz_origPlayAtRate, "audio.playAtRate");
     FZLog("audio levels: hooks %d/%d/%d/%d (tap %@)", mix, insert, items, replace, FZEnabled(FZRKeyAudioTap) ? @"on" : @"off");
 }
 
