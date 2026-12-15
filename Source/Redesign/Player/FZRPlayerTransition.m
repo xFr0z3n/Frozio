@@ -61,6 +61,7 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
         clip = [UIView new];
         clip.tag = FZRPlayerClipTag;
         clip.clipsToBounds = YES;
+        clip.autoresizesSubviews = NO;   // the player keeps its size while the clip changes
         clip.layer.cornerCurve = kCACornerCurveContinuous;
         clip.frame = start;
         clip.layer.cornerRadius = startRadius;
@@ -103,29 +104,21 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     CFTimeInterval began = CACurrentMediaTime();
     FZLog("player transition: %@ mini %d flyer %d, window speed %.1f", presenting ? @"open" : @"close", miniShown, flyer != nil,
           container.window.layer.speed);
-    UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:duration dampingRatio:presenting ? 0.86 : 1 animations:^{
-        clip.frame = end;
-        clip.layer.cornerRadius = endRadius;
-        view.frame = CGRectOffset(full, -end.origin.x, -end.origin.y);
-        if (flyer) {
-            flyer.frame = flyerEnd;
-            flyer.layer.cornerRadius = flyerRadius;
-        }
-    }];
-    // The player fades in over the first part of opening and out over the last part of closing.
-    [animator addAnimations:^{
-        [UIView animateKeyframesWithDuration:duration delay:0 options:0 animations:^{
-            [UIView addKeyframeWithRelativeStartTime:presenting ? 0 : 0.45 relativeDuration:0.55 animations:^{ view.alpha = presenting ? 1 : 0; }];
-            if (miniShown) [UIView addKeyframeWithRelativeStartTime:presenting ? 0 : 0.5 relativeDuration:0.5 animations:^{ mini.alpha = presenting ? 0 : 1; }];
-        } completion:nil];
-    }];
-    [animator addCompletion:^(UIViewAnimatingPosition position) {
+    // Core Animation, not UIKit: every UIKit animation of this transition (property animator, plain or with a
+    // spring) was finished by UIKit after ~65 ms of 400-500 on the user's phone (device logs, builds 86 and 87), so
+    // the player just appeared and vanished. Explicit layer animations run their full length.
+    __block BOOL finished = NO;
+    void (^finish)(void) = ^{
+        if (finished) return;
+        finished = YES;
         BOOL cancelled = context.transitionWasCancelled;
         FZLog("player transition: %@ done after %.0f ms", presenting ? @"open" : @"close", (CACurrentMediaTime() - began) * 1000);
         [flyer removeFromSuperview];
         playerArt.alpha = 1;
         miniArt.alpha = 1;
         view.alpha = 1;
+        [view.layer removeAnimationForKey:@"fz.fade"];
+        [mini.layer removeAnimationForKey:@"fz.fade"];
         BOOL stays = presenting != cancelled;   // the player is on screen afterwards
         if (stays) {
             [container addSubview:view];
@@ -134,17 +127,67 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
             [view removeFromSuperview];
         }
         [clip removeFromSuperview];
-        if (miniShown) mini.alpha = stays ? 0 : 1;
+        if (miniShown) mini.alpha = 1;   // behind the open player it isn't seen; back once the player has gone
         [context completeTransition:!cancelled];
-        // Behind the open player the mini player isn't needed; it's back once the player has gone.
-        if (presenting && miniShown) mini.alpha = 1;
-    }];
+    };
+    CAMediaTimingFunction *curve = presenting ? [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.25 :1]
+                                              : [CAMediaTimingFunction functionWithControlPoints:0.4 :0 :0.2 :1];
+    void (^move)(CALayer *, NSString *, id, id) = ^(CALayer *layer, NSString *key, id from, id to) {
+        CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
+        animation.fromValue = from;
+        animation.toValue = to;
+        animation.duration = duration;
+        animation.timingFunction = curve;
+        [layer addAnimation:animation forKey:[@"fz." stringByAppendingString:key]];
+    };
+    void (^frame)(UIView *, CGRect, CGRect) = ^(UIView *v, CGRect from, CGRect to) {
+        v.frame = to;
+        move(v.layer, @"position", [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(from), CGRectGetMidY(from))],
+             [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(to), CGRectGetMidY(to))]);
+        if (!CGSizeEqualToSize(from.size, to.size)) {
+            move(v.layer, @"bounds.size", [NSValue valueWithCGSize:from.size], [NSValue valueWithCGSize:to.size]);
+        }
+    };
+    void (^fade)(CALayer *, CGFloat, CGFloat, double, double) = ^(CALayer *layer, CGFloat from, CGFloat to, double start, double length) {
+        CAKeyframeAnimation *animation = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        animation.values = @[@(from), @(from), @(to), @(to)];
+        animation.keyTimes = @[@0, @(start), @(start + length), @1];
+        animation.duration = duration;
+        [layer addAnimation:animation forKey:@"fz.fade"];
+    };
+    CGRect flyerStart = flyer.frame;
+    CGFloat flyerStartRadius = flyer.layer.cornerRadius;
+    void (^run)(void) = ^{
+        if (finished) return;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        [CATransaction setCompletionBlock:finish];
+        frame(clip, start, end);
+        clip.layer.cornerRadius = endRadius;
+        move(clip.layer, @"cornerRadius", @(startRadius), @(endRadius));
+        frame(view, CGRectOffset(full, -start.origin.x, -start.origin.y), CGRectOffset(full, -end.origin.x, -end.origin.y));
+        if (flyer) {
+            frame(flyer, flyerStart, flyerEnd);
+            flyer.layer.cornerRadius = flyerRadius;
+            move(flyer.layer, @"cornerRadius", @(flyerStartRadius), @(flyerRadius));
+        }
+        // The player fades in over the first part of opening and out over the last part of closing.
+        view.alpha = presenting ? 1 : 0;
+        fade(view.layer, presenting ? 0 : 1, presenting ? 1 : 0, presenting ? 0 : 0.45, 0.55);
+        if (miniShown) {
+            mini.alpha = presenting ? 0 : 1;
+            fade(mini.layer, presenting ? 1 : 0, presenting ? 0 : 1, presenting ? 0 : 0.5, 0.5);
+        }
+        [CATransaction commit];
+        // Should the completion never come (the layers taken away), the transition still ends.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((duration + 0.5) * NSEC_PER_SEC)), dispatch_get_main_queue(), finish);
+    };
     // Started a frame later: the player's first frame (its field, the cover video, the lyrics) is heavy, and started in
     // the same commit the grow could run while that frame was still being drawn. The first frame goes out showing the
     // mini bar's shape, and the grow follows.
     [CATransaction flush];
     dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_async(dispatch_get_main_queue(), ^{ [animator startAnimation]; });
+        dispatch_async(dispatch_get_main_queue(), run);
     });
 }
 @end

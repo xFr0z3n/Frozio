@@ -1927,6 +1927,7 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
         clip = [UIView new];
         clip.tag = FZRPlayerClipTag;
         clip.clipsToBounds = YES;
+        clip.autoresizesSubviews = NO;   // the player keeps its size while the clip changes
         clip.layer.cornerCurve = kCACornerCurveContinuous;
         clip.frame = full;
         [container insertSubview:clip aboveSubview:view];
@@ -1955,16 +1956,36 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     UIView *clip = view.superview.tag == FZRPlayerClipTag ? view.superview : nil;
     if (!clip) return;
     CGRect full = clip.superview.bounds;
-    FZRAnimate(FZRMotionRespond, ^{
-        clip.frame = full;
-        clip.layer.cornerRadius = 0;
-        view.frame = full;
-    }, ^(BOOL done) {
+    CGRect from = clip.frame, viewFrom = view.frame;
+    CGFloat radius = clip.layer.cornerRadius;
+    // Core Animation: UIKit's animations ran ~60 ms on the user's phone (see FZRPlayerTransition.m).
+    CAMediaTimingFunction *curve = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.25 :1];
+    void (^move)(CALayer *, NSString *, id, id) = ^(CALayer *layer, NSString *key, id a, id b) {
+        CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
+        animation.fromValue = a;
+        animation.toValue = b;
+        animation.duration = 0.35;
+        animation.timingFunction = curve;
+        [layer addAnimation:animation forKey:[@"fz." stringByAppendingString:key]];
+    };
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [CATransaction setCompletionBlock:^{
         if (view.superview != clip) return;
         [clip.superview insertSubview:view aboveSubview:clip];
         view.frame = full;
         [clip removeFromSuperview];
-    });
+    }];
+    clip.frame = full;
+    clip.layer.cornerRadius = 0;
+    view.frame = full;
+    move(clip.layer, @"position", [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(from), CGRectGetMidY(from))],
+         [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(full), CGRectGetMidY(full))]);
+    move(clip.layer, @"bounds.size", [NSValue valueWithCGSize:from.size], [NSValue valueWithCGSize:full.size]);
+    move(clip.layer, @"cornerRadius", @(radius), @0);
+    move(view.layer, @"position", [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(viewFrom), CGRectGetMidY(viewFrom))],
+         [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(full), CGRectGetMidY(full))]);
+    [CATransaction commit];
 }
 
 - (void)dragged:(UIPanGestureRecognizer *)pan {
