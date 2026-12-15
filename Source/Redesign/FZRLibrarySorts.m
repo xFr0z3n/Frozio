@@ -1,6 +1,7 @@
 // See FZRLibrarySorts.h.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import "Redesign/FZRLibrarySorts.h"
 #import "Settings/Kit/FZKitCore.h"
 #import "Core/FZHook.h"
@@ -254,14 +255,44 @@ static void hookIndexTitles(UICollectionView *collectionView) {
     FZHookInstanceMethod(cls, @selector(indexTitlesForCollectionView:), "@@:@", (IMP)fz_indexTitles, &fz_origIndexTitles, "library.sorts.yearIndex");
 }
 
+static UICollectionView *gridIn(UIView *view, id impl) {
+    if ([view isKindOfClass:UICollectionView.class]) {
+        id source = ((UICollectionView *)view).dataSource;
+        SEL own = NSSelectorFromString(@"_diffableDataSourceImpl");
+        if ([source respondsToSelector:own] && ((id (*)(id, SEL))objc_msgSend)(source, own) == impl) return (UICollectionView *)view;
+    }
+    for (UIView *sub in view.subviews) {
+        UICollectionView *found = gridIn(sub, impl);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static UICollectionView *gridOwning(id impl) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            UICollectionView *found = gridIn(window, impl);
+            if (found) return found;
+        }
+    }
+    return nil;
+}
+
 static id newestYearsFirst(id impl, id snapshot) {
     UICollectionView *collectionView = nil;
-#ifdef FROZIO_DEBUG
-    static NSUInteger anySeen;
-    if (anySeen++ < 40) FZLog("library: diffable apply cv=%@ source=%@ sections=%lu", NSStringFromClass([collectionView class]),
-        NSStringFromClass([[collectionView valueForKey:@"dataSource"] class]), (unsigned long)([snapshot respondsToSelector:@selector(sectionIdentifiers)] ? [[snapshot sectionIdentifiers] count] : 0));
-#endif
-    if (![collectionView isKindOfClass:UICollectionView.class] || !snapshot) return snapshot;
+    if (!snapshot || ![snapshot respondsToSelector:@selector(sectionIdentifiers)]) return snapshot;
+    @try { collectionView = [impl valueForKey:@"_collectionView"]; } @catch (NSException *e) { collectionView = nil; }
+    if (![collectionView isKindOfClass:UICollectionView.class]) {
+        // Should UIKit not keep it there: the grid is the collection view on screen whose data source owns this impl,
+        // looked for only when the sections are years.
+        NSArray *sections = [snapshot sectionIdentifiers];
+        NSUInteger years = 0;
+        for (id identifier in sections) if (isYear(identifier)) years++;
+        if (sections.count < 2 || years < sections.count / 2 + 1) return snapshot;
+        collectionView = gridOwning(impl);
+        if (!collectionView) return snapshot;
+    }
     NSString *source = NSStringFromClass([collectionView.dataSource class]);
     if (![source containsString:@"GenericCollectionDataSource"] || ![source containsString:@"Album"]) return snapshot;
 #ifdef FROZIO_DEBUG
@@ -323,14 +354,6 @@ static void fz_funnel2(id self, SEL _cmd, id snapshot, id provider) {
     ((void (*)(id, SEL, id, id))fz_origFunnel2)(self, _cmd, newestYearsFirst(self, snapshot), provider);
 }
 
-#ifdef FROZIO_DEBUG
-static IMP fz_origSectionApply;
-static void fz_sectionApply(id self, SEL _cmd, id snapshot, id section, BOOL animated, id completion) {
-    static NSUInteger seen;
-    if (seen++ < 20) FZLog("library: section apply %@ (%@)", [section description], NSStringFromClass([snapshot class]));
-    ((void (*)(id, SEL, id, id, BOOL, id))fz_origSectionApply)(self, _cmd, snapshot, section, animated, completion);
-}
-#endif
 
 static void installYearOrder(void) {
     Class impl = NSClassFromString(@"__UIDiffableDataSource");
@@ -346,9 +369,6 @@ static void installYearOrder(void) {
     hooked += FZHookInstanceMethod(impl, NSSelectorFromString(@"_applyDifferencesFromSnapshot:viewPropertyAnimator:customAnimationsProvider:animated:completion:"), "v@:@@@?B@?", (IMP)fz_funnel, &fz_origFunnel, "library.sorts.yearApply5");
     hooked += FZHookInstanceMethod(impl, NSSelectorFromString(@"_applyDifferencesFromSnapshot:customAnimationsProvider:"), "v@:@@?", (IMP)fz_funnel2, &fz_origFunnel2, "library.sorts.yearApply6");
     FZLog("library: year order hooks %d of 8", hooked);
-#ifdef FROZIO_DEBUG
-    FZHookInstanceMethod(impl, @selector(applySnapshot:toSection:animatingDifferences:completion:), "v@:@@B@?", (IMP)fz_sectionApply, &fz_origSectionApply, "library.sorts.debugSectionApply");
-#endif
 }
 
 void FZInstallLibrarySorts(void) {
