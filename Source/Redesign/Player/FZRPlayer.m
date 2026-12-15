@@ -1915,11 +1915,39 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     return NO;
 }
 
+// While the finger pulls down, the player shrinks toward the mini bar through the same rounded window the close
+// animation uses (it went down like a page before; the user, build 85), and the close goes on from there.
+- (void)shrinkTowardMini:(CGFloat)y {
+    UIView *view = self.view;
+    CGRect large = view.bounds;
+    UIView *mini = FZRPlayerMiniBar();
+    BOOL miniShown = mini.window && !mini.hidden;
+    CGRect small = miniShown ? [mini convertRect:mini.bounds toView:view]
+                             : CGRectMake(8, large.size.height - 150, large.size.width - 16, 56);
+    CGFloat p = MIN(1, y / (large.size.height * 0.75));
+    CGFloat shown = p * 0.55;   // never all the way: the rest is the close animation's
+    UIView *window = view.maskView;
+    if (!window) {
+        window = [UIView new];
+        window.backgroundColor = UIColor.blackColor;
+        window.layer.cornerCurve = kCACornerCurveContinuous;
+        view.maskView = window;
+    }
+    CGRect frame = CGRectMake(large.origin.x + (small.origin.x - large.origin.x) * shown,
+                              large.origin.y + (small.origin.y - large.origin.y) * shown,
+                              large.size.width + (small.size.width - large.size.width) * shown,
+                              large.size.height + (small.size.height - large.size.height) * shown);
+    window.frame = frame;
+    window.layer.cornerRadius = 44 * MIN(1, p * 4);
+    view.transform = CGAffineTransformIdentity;
+}
+
 - (void)dragged:(UIPanGestureRecognizer *)pan {
     CGFloat y = MAX(0, [pan translationInView:self.view].y);
     switch (pan.state) {
+        case UIGestureRecognizerStateBegan:
         case UIGestureRecognizerStateChanged:
-            self.view.transform = CGAffineTransformMakeTranslation(0, y);
+            [self shrinkTowardMini:y];
             break;
         case UIGestureRecognizerStateEnded:
         case UIGestureRecognizerStateCancelled: {
@@ -1927,7 +1955,12 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
             if (pan.state == UIGestureRecognizerStateEnded && (y > 140 || velocity > 900)) {
                 [self dismissViewControllerAnimated:YES completion:nil];
             } else {
-                FZRAnimate(FZRMotionRespond, ^{ self.view.transform = CGAffineTransformIdentity; }, nil);
+                UIView *window = self.view.maskView;
+                FZRAnimate(FZRMotionRespond, ^{
+                    window.frame = self.view.bounds;
+                    window.layer.cornerRadius = 0;
+                    self.view.transform = CGAffineTransformIdentity;
+                }, ^(BOOL done) { if (self.view.maskView == window) self.view.maskView = nil; });
             }
             break;
         }
