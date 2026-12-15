@@ -7,13 +7,48 @@
 NSString *const FZKeyLyricsGoogleTranslate = @"fz.lyrics.googleTranslate";
 NSString *const FZKeyLyricsTranslateInto = @"fz.lyrics.translateInto";
 
+// Every language Google Translate offers (its own codes), named in English and sorted by name; the phone's first.
+static NSArray<NSString *> *googleCodes(void) {
+    return @[@"af", @"sq", @"am", @"ar", @"hy", @"as", @"ay", @"az", @"bm", @"eu", @"be", @"bn", @"bho", @"bs", @"bg", @"ca", @"ceb", @"ny", @"zh-CN", @"zh-TW", @"co", @"hr", @"cs", @"da", @"dv", @"doi", @"nl", @"en", @"eo", @"et", @"ee", @"tl", @"fi", @"fr", @"fy", @"gl", @"ka", @"de", @"el", @"gn", @"gu", @"ht", @"ha", @"haw", @"iw", @"hi", @"hmn", @"hu", @"is", @"ig", @"ilo", @"id", @"ga", @"it", @"ja", @"jw", @"kn", @"kk", @"km", @"rw", @"gom", @"ko", @"kri", @"ku", @"ckb", @"ky", @"lo", @"la", @"lv", @"ln", @"lt", @"lg", @"lb", @"mk", @"mai", @"mg", @"ms", @"ml", @"mt", @"mi", @"mr", @"mni-Mtei", @"lus", @"mn", @"my", @"ne", @"no", @"or", @"om", @"ps", @"fa", @"pl", @"pt", @"pa", @"qu", @"ro", @"ru", @"sm", @"sa", @"gd", @"nso", @"sr", @"st", @"sn", @"sd", @"si", @"sk", @"sl", @"so", @"es", @"su", @"sw", @"sv", @"tg", @"ta", @"tt", @"te", @"th", @"ti", @"ts", @"tr", @"tk", @"ak", @"uk", @"ur", @"ug", @"uz", @"vi", @"cy", @"xh", @"yi", @"yo", @"zu"];
+}
+
+static NSString *languageName(NSString *code) {
+    static NSDictionary<NSString *, NSString *> *own;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        own = @{@"zh-CN": @"Chinese (Simplified)", @"zh-TW": @"Chinese (Traditional)", @"iw": @"Hebrew", @"jw": @"Javanese",
+                @"mni-Mtei": @"Meitei (Manipuri)", @"gom": @"Konkani", @"ckb": @"Kurdish (Sorani)", @"ku": @"Kurdish (Kurmanji)",
+                @"lus": @"Mizo", @"nso": @"Sepedi", @"doi": @"Dogri", @"kri": @"Krio", @"ilo": @"Ilocano", @"bho": @"Bhojpuri",
+                @"tl": @"Filipino", @"ny": @"Chichewa", @"ak": @"Twi", @"no": @"Norwegian", @"fy": @"Frisian", @"hmn": @"Hmong",
+                @"haw": @"Hawaiian", @"ceb": @"Cebuano", @"mai": @"Maithili"};
+    });
+    if (own[code]) return own[code];
+    NSString *name = [[NSLocale localeWithLocaleIdentifier:@"en"] localizedStringForLanguageCode:code];
+    return name.length ? name : code;
+}
+
+static NSArray<NSArray<NSString *> *> *languages(void) {
+    static NSArray *list;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray *pairs = [NSMutableArray array];
+        for (NSString *code in googleCodes()) [pairs addObject:@[code, languageName(code)]];
+        [pairs sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) { return [a[1] localizedCaseInsensitiveCompare:b[1]]; }];
+        list = pairs;
+    });
+    return list;
+}
+
 NSArray<NSString *> *FZLyricsTranslateTags(void) {
-    return @[@"", @"en", @"de", @"es", @"fr", @"it", @"pt", @"nl", @"pl", @"tr", @"ru", @"uk", @"ja", @"ko", @"zh-CN", @"ar"];
+    NSMutableArray *tags = [NSMutableArray arrayWithObject:@""];
+    for (NSArray *pair in languages()) [tags addObject:pair[0]];
+    return tags;
 }
 
 NSArray<NSString *> *FZLyricsTranslateNames(void) {
-    return @[@"Phone's language", @"English", @"German", @"Spanish", @"French", @"Italian", @"Portuguese", @"Dutch", @"Polish",
-             @"Turkish", @"Russian", @"Ukrainian", @"Japanese", @"Korean", @"Chinese (Simplified)", @"Arabic"];
+    NSMutableArray *names = [NSMutableArray arrayWithObject:@"Phone's language"];
+    for (NSArray *pair in languages()) [names addObject:pair[1]];
+    return names;
 }
 
 // Retrine's SGGoogleTargetLanguage: a language tag as Google names it.
@@ -30,6 +65,7 @@ static NSString *googleTag(NSString *tag) {
 
 NSString *FZLyricsTranslateTarget(void) {
     NSString *chosen = [[FZSettings defaults] stringForKey:FZKeyLyricsTranslateInto];
+    if (chosen.length && [googleCodes() containsObject:chosen]) return chosen;   // already Google's own code
     if (chosen.length) return googleTag(chosen);
     return googleTag(NSLocale.preferredLanguages.firstObject ?: @"en") ?: @"en";
 }
