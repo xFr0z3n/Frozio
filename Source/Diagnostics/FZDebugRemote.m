@@ -416,6 +416,29 @@ static Reply handle(NSString *path, NSDictionary<NSString *, NSString *> *q) {
         }];
         return json(out);
     }
+    if ([path isEqualToString:@"/lists"]) {
+        // Every collection and table view on screen: its data source, sections and index titles.
+        NSMutableString *out = [NSMutableString string];
+        __block void (^walk)(UIView *);
+        __block __weak void (^weakWalk)(UIView *);
+        walk = ^(UIView *view) {
+            if ([view isKindOfClass:UICollectionView.class] || [view isKindOfClass:UITableView.class]) {
+                id source = [view valueForKey:@"dataSource"];
+                NSInteger sections = [view isKindOfClass:UICollectionView.class] ? [(UICollectionView *)view numberOfSections] : [(UITableView *)view numberOfSections];
+                NSArray *titles = nil;
+                if ([view isKindOfClass:UICollectionView.class] && [source respondsToSelector:@selector(indexTitlesForCollectionView:)])
+                    titles = [source indexTitlesForCollectionView:(UICollectionView *)view];
+                [out appendFormat:@"%@ %@ dataSource=%@ sections=%ld titles=%@\n", NSStringFromClass(view.class), NSStringFromCGRect(view.frame),
+                    source ? NSStringFromClass([source class]) : @"nil", (long)sections, [[titles subarrayWithRange:NSMakeRange(0, MIN(titles.count, 12u))] componentsJoinedByString:@","]];
+                Class c = [source class];
+                while (c && c != NSObject.class) { [out appendFormat:@"  < %@\n", NSStringFromClass(c)]; c = class_getSuperclass(c); }
+            }
+            for (UIView *sub in view.subviews) weakWalk(sub);
+        };
+        weakWalk = walk;
+        for (UIWindow *w in allWindows()) walk(w);
+        return text(out.length ? out : @"none\n");
+    }
     if ([path isEqualToString:@"/class"]) return text(describeClass(q[@"name"] ?: @""));
     if ([path isEqualToString:@"/classes"]) return text(listClasses(q[@"filter"]));
     if ([path isEqualToString:@"/notify"]) {

@@ -570,10 +570,12 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
 - **Lyrics choices** (word by word, simulate, translation, pronunciation, style) changed anywhere, Frozio's settings
   included, rebuild the lines: checked once a second while they're shown, and on every song. Before, the rows were kept
   per song. Their display link pauses while the lyrics are hidden.
-- **Menus**: while a ⋯ menu is up only NaviMus's band (what SwiftUI rebuilds for Edit) is unmasked, not its visible
-  mini player card, which showed under Frozio's for as long as the menu was up.
+- **Menus**: while a ⋯ menu is up NaviMus's band (what SwiftUI rebuilds for Edit) is unmasked but transparent, so its
+  mini player no longer shows under Frozio's for as long as the menu is up (checked on the phone; Edit still survives).
 - **White pills** (the artist page's Play stayed empty): their labels are now drawn dark by a colour matrix filter
-  instead of difference blend, which blends only with what's in the label's own render group.
+  instead of difference blend, which blends only with what's in the label's own render group. The fill is looked for
+  up to four containers up (the artist page draws it further up than a playlist page). The log on the phone says the
+  artist page's pill is found light; `fzr shot` leaves out layer filters, so the dark label shows only on the screen.
 - **Bar buttons**: an item that looked empty (SwiftUI draws its text a moment later) is looked at again a few times
   shortly after; a sheet's "Select" had no capsule beside "Dismiss".
 - **Player ⋯**: no greyed AutoMix and Music Haptics placeholders (NaviMus has neither).
@@ -583,3 +585,17 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
   which leaves out blur, blend modes and masked corners. Inset grouped cards then look rounded on every corner of a
   section's first and last rows, and the tab and nav bars look see-through: neither is real. The log says which way the
   shot was taken.
+
+## Build 93: album sorts (`fix/year-sort-first-use`, PR #71, 2026-12-15)
+
+- **Year and Favourites on first use**: until one of NaviMus's own album sorts had been picked once, Frozio didn't
+  know where NaviMus keeps the sort (`directAlbumsSort` on the phone), so Year did nothing, and the alert saying so
+  never showed as the menu was closing. Now NaviMus's own ticked sort (else Name) is run first, Frozio learns the key
+  from NaviMus writing it, and the chosen sort applies. Checked on the phone: "learned … directAlbumsSort", byYear set.
+- **Year (newest first) opened at 2017**: NaviMus groups the byYear grid into one section per year and always lists
+  them oldest first, whatever order the server sent. The grid is a `UICollectionViewDiffableDataSource` keyed by the
+  year (`Arpeggi.GenericCollectionView.GenericCollectionDataSource<Album, AlbumCardView>`), so its snapshot's sections
+  are put newest first as UIKit applies it (`__UIDiffableDataSource`'s apply methods), and NaviMus's index titles
+  follow. Only that grid, only with Year (newest first). Harness: `-FZHarnessYearGrid YES -directAlbumsSort byYear`
+  shows a stand-in grid; its sections, index bar and first header ran 2026 … 2017.
+- **Debug remote**: `fzr get /lists` names every collection and table view's data source, sections and index titles.
