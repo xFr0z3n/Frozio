@@ -327,10 +327,15 @@ static char kBarGlassKey;
     CGFloat top = round((b.size.height - titleHeight - routeHeight) / 2);
     CGFloat bylineNatural = _byline.text.length ? ceil([_byline sizeThatFits:CGSizeMake(CGFLOAT_MAX, titleHeight)].width) : 0;
     CGFloat titleNatural = ceil([_title sizeThatFits:CGSizeMake(CGFLOAT_MAX, titleHeight)].width);
-    CGFloat bylineWidth = MIN(bylineNatural, MAX(textWidth - titleNatural, textWidth * 0.6));
-    CGFloat titleWidth = MIN(titleNatural, MAX(0, textWidth - bylineWidth));
+    // The title comes first (device, build 94: a long title and two artists left "Sleep…" and "• Yeat, Lil U…", the
+    // byline having taken up to 60 %). It gets what the byline doesn't need, and at least 62 %; the byline the rest,
+    // or nothing when under 44 pt would leave only its dot.
+    CGFloat titleWidth = MIN(titleNatural, MAX(textWidth - bylineNatural, round(textWidth * 0.62)));
+    CGFloat bylineWidth = MIN(bylineNatural, MAX(0, textWidth - titleWidth));
+    if (bylineWidth < MIN(bylineNatural, 44)) { bylineWidth = 0; titleWidth = MIN(titleNatural, textWidth); }
     _title.frame = CGRectMake(textX, top, titleWidth, titleHeight);
     _byline.frame = CGRectMake(textX + titleWidth, top, bylineWidth, titleHeight);
+    _byline.hidden = bylineWidth <= 0;
     CGFloat icon = _routeIcon.image ? 14 : 0;
     _routeIcon.frame = CGRectMake(textX - 2, top + titleHeight, icon, routeHeight);
     _route.frame = CGRectMake(textX + icon + (icon ? 4 : 0), top + titleHeight, MAX(0, textWidth - icon - 4), routeHeight);
