@@ -2,6 +2,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import "Redesign/Player/FZRLyricsFetch.h"
 #import "Redesign/Data/FZServer.h"
+#import "Redesign/Player/FZRQueue.h"
 #import "Settings/Kit/FZKitCore.h"
 #import "Prefs/FZSettings.h"
 #import "Lyrics/Taurus/TLShim.h"
@@ -245,9 +246,40 @@ static void runPasses(NSArray<NSArray *> *passes, NSUInteger pass, NSString *son
     });
 }
 
+// The info searched with must be the song's own: Now Playing's info names its song, and info for another song (one
+// left over from before a skip) would fetch that song's lyrics and keep them for this one. Then it is taken from
+// NaviMus's queue, where the song is listed with its title, artist and length; nil when it is nowhere.
+static NSDictionary *infoForSong(NSString *songID, NSDictionary *info) {
+    id named = info[MPNowPlayingInfoPropertyExternalContentIdentifier];
+    if (![named isKindOfClass:NSString.class] || [named isEqualToString:songID]) return info;
+    NSDictionary *queue = FZRNaviMusQueue();
+    NSMutableArray *entries = [NSMutableArray array];
+    if ([queue[@"current"] isKindOfClass:NSDictionary.class]) [entries addObject:queue[@"current"]];
+    for (NSString *list in @[@"next", @"context", @"autoplay", @"history"])
+        if ([queue[list] isKindOfClass:NSArray.class]) [entries addObjectsFromArray:queue[list]];
+    for (NSDictionary *entry in entries) {
+        if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"id"] isEqual:songID] || ![entry[@"title"] isKindOfClass:NSString.class]) continue;
+        NSMutableDictionary *own = [NSMutableDictionary dictionaryWithObject:entry[@"title"] forKey:MPMediaItemPropertyTitle];
+        if ([entry[@"artist"] isKindOfClass:NSString.class]) own[MPMediaItemPropertyArtist] = entry[@"artist"];
+        if ([entry[@"album"] isKindOfClass:NSString.class]) own[MPMediaItemPropertyAlbumTitle] = entry[@"album"];
+        if ([entry[@"duration"] respondsToSelector:@selector(doubleValue)]) own[MPMediaItemPropertyPlaybackDuration] = @([entry[@"duration"] doubleValue]);
+        own[MPNowPlayingInfoPropertyExternalContentIdentifier] = songID;
+        return own;
+    }
+    return nil;
+}
+
 void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZSyncedLyrics *)) {
     FZSyncedLyrics *known = FZRKnownLyrics(songID);
     if (known || !songID.length) { completion(known); return; }
+    NSDictionary *own = infoForSong(songID, info);
+    if (!own) {
+        // Not searched, and not noted as missing: asked again once the song's info is there.
+        FZLog("lyrics: info given for %@ is another song's (%@), not searched", songID, info[MPMediaItemPropertyTitle]);
+        completion(nil);
+        return;
+    }
+    info = own;
     NSString *source = FZRLyricsSourceForSong(songID), *ck = cacheKey(songID);
     if ([sMissing containsObject:ck] || [source isEqualToString:FZRLyricsImported] || [source isEqualToString:@"navimus"]) {
         completion(nil);
