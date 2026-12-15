@@ -60,10 +60,13 @@ static void undimView(UIView *view, NSString *window, NSUInteger depth) {
         view.tintAdjustmentMode = UIViewTintAdjustmentModeAutomatic;
         FZLog("snappy: undimmed %@ left dimmed in %@ with nothing presented", NSStringFromClass(view.class), window);
     }
-    if (depth >= 3) return;
+    if (depth >= 6) return;
     for (UIView *sub in view.subviews) undimView(sub, window, depth + 1);
 }
 void FZUndimIfNothingPresented(void) {
+    static BOOL scheduled;   // many calls in a moment are one check
+    if (scheduled) return;
+    scheduled = YES;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -72,6 +75,7 @@ void FZUndimIfNothingPresented(void) {
                 undimView(window, NSStringFromClass(window.class), 0);
             }
         }
+        scheduled = NO;
     });
 }
 

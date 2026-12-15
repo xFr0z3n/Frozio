@@ -713,3 +713,29 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
     LICENSES.md, no settings key defined twice, no NSLog, hook labels unique) and that the workflows parse.
   - `scripts/ci-build.sh [--follow] [branch]`: starts a build and follows the watchdog's tries until one finishes.
 - One constant for the full-screen animated cover key (`FZRKeyAnimatedFullScreen`), which two files had each defined.
+
+## Build 102: right cover, Retrine's Colours and lyrics (`fix/player-cover-right-song`, 2026-12-15)
+
+- **Player cover:** after a skip the player could keep the last song's cover all song (the user's screenshot: COCOON's
+  cover over a lyfëstyle song). Now Playing's picture can still be the old one for a moment; the player now takes the
+  song's own cover by its cover ID (NaviMus's copy, else the server's) and Now Playing's only for a song without one.
+  Checked on the phone (COCOON → blood on the field shows lyfëstyle's cover).
+- **Colours background (Retrine's SGRFlow):** the colour blobs move on a 15 Hz timer at half resolution instead of
+  render-server animations: far less GPU. The black flicker the user saw with Colours couldn't be reproduced after a
+  restart (it looked like a panel switch stuck halfway); the old animation engine is gone with this change.
+- **Lyrics (Retrine, GPL-3.0):**
+  - **LyricsPlus** source (Apple Music's word timing, mirror fallback), second after BiniLyrics; names its song, so it
+    passes the right-song check.
+  - **LRCLIB word timing:** records someone timed by the word (Lyricsfile YAML) light up word by word. IN2THAT,
+    HOLY WATËR and COCOON have them; the reader was checked on IN2THAT's real file (44 lines, all word-timed).
+  - **Saved lyrics:** lyrics found online are kept on the phone (Application Support/Frozio/LyricsStore), so they show
+    at once and offline; Settings → Lyrics → Clear saved lyrics.
+  - **Lyrics look** (Settings → Lyrics): preset (Frozio, Apple Music, Large, Compact, Calm, Vivid) and sliders for text
+    size, line spacing, blur and glow, with a live preview. Retrine's fifth slider (letters waving) isn't here:
+    Frozio draws a line as one label.
+  - **Translate with Google** (off until switched on; sends only the lyrics to Google): a translation under each line in
+    the chosen language (default the phone's), kept with the saved lyrics. Apple's on-device translator needs iOS 18.
+  - **Pronunciation:** lines in another script are read in Latin letters offline (Apple's transforms; Japanese through
+    the tokenizer), shown with ⋯ → Lyrics → Pronunciation.
+  - Not ported: Spicy Lyrics and Deezer (each needs your own key or cookie), Genius (untimed; Frozio shows timed lyrics
+    only), the Korean/Japanese catalogs (Bugs, Genie, ALSong, PetitLyrics), the paid AI translators.
