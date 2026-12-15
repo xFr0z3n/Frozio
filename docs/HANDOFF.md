@@ -1,6 +1,6 @@
 # HANDOFF: where Frozio stands (2026-12-15)
 
-**Latest (2026-12-15): build 87 from `fix/edit-crash-transition`, see the last entry of FEATURES.md.** NaviMus 1.6.2 (178). Playlist Edit crash found (mask on NaviMus's content band) and fixed; player transition rebuilt with a clip view (the mask's animations were cut after 60 ms). Open: what the user means by "taurus 2" improvements; `fzr` can't see Frozio's settings window.
+**Latest (2026-12-15): build 90, see the last entry of FEATURES.md (builds 87 to 90).** NaviMus 1.6.2 (178). Playlist Edit crash fixed (SwiftUI's own mask on NaviMus's band is kept); player motion rebuilt frame by frame (UIKit animations were cut to ~65 ms on the user's phone), YouTube Music style, none with Snappy. Open: what the user means by "taurus 2" improvements; `fzr` can't see Frozio's settings window.
 
 
 Read this first in a new session, then `REDESIGN_PLAN.md`, `FEATURES.md` (newest entries at the bottom), `DECISIONS.md` and `LICENSES.md`.
