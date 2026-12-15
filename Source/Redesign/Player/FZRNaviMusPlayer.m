@@ -10,6 +10,7 @@
 #import "Redesign/FZRTap.h"
 #import "Core/FZLog.h"
 #import "Core/FZRemote.h"
+#import "Core/FZHook.h"
 
 static char kBandHiddenKey;
 static NSHashTable<UIView *> *sHiddenBands;
@@ -169,15 +170,9 @@ UIView *FZRNaviMusMiniBand(UITabBarController *tabs) {
 
 // `from`: the band is hidden above this y (its own coordinates) and left as it is below, where NaviMus's backdrop
 // behind the tab bar lies (hiding all of it left the tab bar see-through on device, build 40). 0 hides all of it.
-static BOOL knob(NSString *key) {
-    id value = [NSUserDefaults.standardUserDefaults objectForKey:key];
-    return value ? [value boolValue] : YES;
-}
-
 static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
     if (!band) return;
     if (hidden) {
-        if (!knob(@"fz.debug.band.mask")) return;
         CGRect keep = from > 0 && from < band.bounds.size.height
             ? CGRectMake(0, from, band.bounds.size.width, band.bounds.size.height - from) : CGRectZero;
         CALayer *mask = band.layer.mask;
@@ -190,7 +185,7 @@ static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
         mask.frame = keep;
         band.layer.mask = mask;
         [CATransaction commit];
-        if (knob(@"fz.debug.band.touch")) band.userInteractionEnabled = NO;
+        band.userInteractionEnabled = NO;
         objc_setAssociatedObject(band, &kBandHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!sHiddenBands) sHiddenBands = [NSHashTable weakObjectsHashTable];
         [sHiddenBands addObject:band];
@@ -211,21 +206,33 @@ static BOOL stillHidden(UIView *view, UITabBarController *tabs) {
     return view && view.window == tabs.view.window && objc_getAssociatedObject(view, &kBandHiddenKey) && view.layer.mask;
 }
 
+// While a menu is up (and a moment after), NaviMus's band is left unmasked: a playlist's Edit, chosen from its ⋯
+// menu, has SwiftUI rebuild that band for the edit toolbar, and doing that under Frozio's mask crashed SwiftUI
+// (device, builds 80 to 85; Edit works with the band unmasked).
+static CFTimeInterval sHoldUntil;
+
+static BOOL tabBarShownIn(UITabBarController *tabs) {
+    UITabBar *bar = tabs.tabBar;
+    return bar.window && !bar.hidden && bar.alpha > 0.01
+        && CGRectGetMinY([bar convertRect:bar.bounds toView:tabs.view]) < tabs.view.bounds.size.height - 1;
+}
+
 void FZRSetNaviMusMiniHidden(UITabBarController *tabs, BOOL hidden) {
     if (sShown || sBusy) return;   // NaviMus's player is in use; it's hidden again when that ends
+    // Edit mode (the tab bar hidden) or a menu up: nothing of NaviMus's stays masked.
+    if (hidden && (CACurrentMediaTime() < sHoldUntil || !tabBarShownIn(tabs))) hidden = NO;
     if (!hidden) {
         for (UIView *view in sHiddenBands.allObjects) hideBand(view, NO, 0);
         sCard = sBand = nil;
         return;
     }
-    if (!knob(@"fz.debug.band.find")) return;   // debug: no looking for NaviMus's mini player at all
     // Both still in place and masked: nothing to do, unless it's been a while (NaviMus may have built a new one).
     CFTimeInterval now = CACurrentMediaTime();
     UIView *knownCard = sCard, *knownBand = sBand;
     if ((knownCard || knownBand) && (!knownCard || stillHidden(knownCard, tabs)) && (!knownBand || stillHidden(knownBand, tabs))
         && now - sLastSearch < 1.0) return;
     sLastSearch = now;
-    UIView *card = rootCard(tabs), *band = knob(@"fz.debug.band.content") ? contentBand(tabs) : nil;
+    UIView *card = rootCard(tabs), *band = contentBand(tabs);
     sCard = card;
     sBand = band;
     NSMutableArray *views = [NSMutableArray array];
@@ -534,4 +541,41 @@ static void runPlayerAction(UITabBarController *tabs, UIView *frozioBar, NSArray
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (step) step(); });
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (step) step(); });
+}
+
+
+#pragma mark - menus
+
+static IMP fz_origMenuWillAppear, fz_origMenuDidDisappear;
+
+static BOOL isMenu(UIViewController *vc) {
+    return [NSStringFromClass(vc.class) rangeOfString:@"ContextMenu"].location != NSNotFound;
+}
+
+static void fz_menuWillAppear(UIViewController *self, SEL _cmd, BOOL animated) {
+    ((void (*)(id, SEL, BOOL))fz_origMenuWillAppear)(self, _cmd, animated);
+    // Not for a menu Frozio opens unseen to pick from it (it's hidden by then): nothing changes on screen there.
+    if (!isMenu(self) || self.view.alpha < 0.01) return;
+    sHoldUntil = DBL_MAX;
+    UITabBarController *tabs = FZRPlayerTabs();
+    if (tabs && sHiddenBands.count) {
+        FZLog("player: a menu is up: NaviMus's band unmasked until it's gone");
+        FZRSetNaviMusMiniHidden(tabs, NO);
+    }
+}
+
+static void fz_menuDidDisappear(UIViewController *self, SEL _cmd, BOOL animated) {
+    ((void (*)(id, SEL, BOOL))fz_origMenuDidDisappear)(self, _cmd, animated);
+    if (!isMenu(self) || sHoldUntil != DBL_MAX) return;
+    // What the menu chose (Edit) has started by then; edit mode hides the tab bar and keeps the band unmasked.
+    sHoldUntil = CACurrentMediaTime() + 1.0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UITabBarController *tabs = FZRPlayerTabs();
+        if (tabs) [tabs.view setNeedsLayout];
+    });
+}
+
+void FZRInstallMenuGuard(void) {
+    FZHookInstanceMethod(UIViewController.class, @selector(viewWillAppear:), "v@:B", (IMP)fz_menuWillAppear, &fz_origMenuWillAppear, "redesign.player.menuAppear");
+    FZHookInstanceMethod(UIViewController.class, @selector(viewDidDisappear:), "v@:B", (IMP)fz_menuDidDisappear, &fz_origMenuDidDisappear, "redesign.player.menuGone");
 }

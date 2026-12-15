@@ -455,13 +455,6 @@ static void placeBar(UITabBarController *tabs) {
         else FZRSetNaviMusMiniHidden(tabs, YES);
         return;
     }
-    // Debug (bisecting the playlist Edit crash): leave Frozio's bar out, or leave NaviMus's views alone.
-    NSUserDefaults *debug = NSUserDefaults.standardUserDefaults;
-    if ([debug objectForKey:@"fz.debug.bar.insert"] && ![debug boolForKey:@"fz.debug.bar.insert"]) {
-        bar.hidden = YES;
-        if (![debug objectForKey:@"fz.debug.bar.search"] || [debug boolForKey:@"fz.debug.bar.search"]) FZRSetNaviMusMiniHidden(tabs, YES);
-        return;
-    }
     bar = barOf(tabs);
     // In the window just over NaviMus's root view, under anything presented: NaviMus draws its own card in its root
     // hosting view over the tabs (device, build 40), and SwiftUI's gestures there would also take every touch on a
@@ -483,7 +476,7 @@ static void placeBar(UITabBarController *tabs) {
                               host.bounds.size.width - 2 * kCardSide - host.safeAreaInsets.left - host.safeAreaInsets.right, kCardHeight);
     if (!CGRectEqualToRect(bar.frame, frame)) bar.frame = frame;
     bar.hidden = FZRNaviMusPlayerShown();
-    if (![debug objectForKey:@"fz.debug.bar.search"] || [debug boolForKey:@"fz.debug.bar.search"]) FZRSetNaviMusMiniHidden(tabs, YES);
+    FZRSetNaviMusMiniHidden(tabs, YES);
 }
 
 static void fz_tabsLayout(UITabBarController *self, SEL _cmd) {
@@ -494,6 +487,7 @@ static void fz_tabsLayout(UITabBarController *self, SEL _cmd) {
 void FZRInstallPlayer(void) {
     if (!FZRRedesignActive()) return;
     FZRInstallQueue();
+    FZRInstallMenuGuard();   // NaviMus's band unmasked while a menu is up (playlist Edit)
     FZRInstallLibraryChips();
     FZRInstallAnimatedCoverWarmUp();
     BOOL layout = FZHookInstanceMethod(UITabBarController.class, @selector(viewDidLayoutSubviews), "v@:",

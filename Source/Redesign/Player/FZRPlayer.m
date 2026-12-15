@@ -1919,27 +1919,52 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
 // animation uses (it went down like a page before; the user, build 85), and the close goes on from there.
 - (void)shrinkTowardMini:(CGFloat)y {
     UIView *view = self.view;
-    CGRect large = view.bounds;
+    UIView *clip = view.superview.tag == FZRPlayerClipTag ? view.superview : nil;
+    UIView *container = clip ? clip.superview : view.superview;
+    if (!container) return;
+    CGRect full = container.bounds;
+    if (!clip) {
+        clip = [UIView new];
+        clip.tag = FZRPlayerClipTag;
+        clip.clipsToBounds = YES;
+        clip.layer.cornerCurve = kCACornerCurveContinuous;
+        clip.frame = full;
+        [container insertSubview:clip aboveSubview:view];
+        [clip addSubview:view];
+        view.transform = CGAffineTransformIdentity;
+        view.frame = full;
+    }
     UIView *mini = FZRPlayerMiniBar();
     BOOL miniShown = mini.window && !mini.hidden;
-    CGRect small = miniShown ? [mini convertRect:mini.bounds toView:view]
-                             : CGRectMake(8, large.size.height - 150, large.size.width - 16, 56);
-    CGFloat p = MIN(1, y / (large.size.height * 0.75));
+    CGRect small = miniShown ? [mini convertRect:mini.bounds toView:container]
+                             : CGRectMake(8, full.size.height - 150, full.size.width - 16, 56);
+    CGFloat p = MIN(1, y / (full.size.height * 0.75));
     CGFloat shown = p * 0.55;   // never all the way: the rest is the close animation's
-    UIView *window = view.maskView;
-    if (!window) {
-        window = [UIView new];
-        window.backgroundColor = UIColor.blackColor;
-        window.layer.cornerCurve = kCACornerCurveContinuous;
-        view.maskView = window;
-    }
-    CGRect frame = CGRectMake(large.origin.x + (small.origin.x - large.origin.x) * shown,
-                              large.origin.y + (small.origin.y - large.origin.y) * shown,
-                              large.size.width + (small.size.width - large.size.width) * shown,
-                              large.size.height + (small.size.height - large.size.height) * shown);
-    window.frame = frame;
-    window.layer.cornerRadius = 44 * MIN(1, p * 4);
-    view.transform = CGAffineTransformIdentity;
+    CGRect frame = CGRectMake(full.origin.x + (small.origin.x - full.origin.x) * shown,
+                              full.origin.y + (small.origin.y - full.origin.y) * shown,
+                              full.size.width + (small.size.width - full.size.width) * shown,
+                              full.size.height + (small.size.height - full.size.height) * shown);
+    clip.frame = frame;
+    clip.layer.cornerRadius = 44 * MIN(1, p * 4);
+    view.frame = CGRectOffset(full, -frame.origin.x, -frame.origin.y);
+}
+
+// Back to the whole screen when the swipe doesn't close the player.
+- (void)growBack {
+    UIView *view = self.view;
+    UIView *clip = view.superview.tag == FZRPlayerClipTag ? view.superview : nil;
+    if (!clip) return;
+    CGRect full = clip.superview.bounds;
+    FZRAnimate(FZRMotionRespond, ^{
+        clip.frame = full;
+        clip.layer.cornerRadius = 0;
+        view.frame = full;
+    }, ^(BOOL done) {
+        if (view.superview != clip) return;
+        [clip.superview insertSubview:view aboveSubview:clip];
+        view.frame = full;
+        [clip removeFromSuperview];
+    });
 }
 
 - (void)dragged:(UIPanGestureRecognizer *)pan {
@@ -1955,12 +1980,7 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
             if (pan.state == UIGestureRecognizerStateEnded && (y > 140 || velocity > 900)) {
                 [self dismissViewControllerAnimated:YES completion:nil];
             } else {
-                UIView *window = self.view.maskView;
-                FZRAnimate(FZRMotionRespond, ^{
-                    window.frame = self.view.bounds;
-                    window.layer.cornerRadius = 0;
-                    self.view.transform = CGAffineTransformIdentity;
-                }, ^(BOOL done) { if (self.view.maskView == window) self.view.maskView = nil; });
+                [self growBack];
             }
             break;
         }
