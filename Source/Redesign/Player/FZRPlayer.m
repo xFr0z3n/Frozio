@@ -40,6 +40,10 @@
 #import "Settings/Kit/FZKitCore.h"
 #import "Core/FZRemote.h"
 #import "Core/FZLog.h"
+#import "Lyrics/FZLyricsTranslator.h"
+#import "Lyrics/Retrine/RTTranslate.h"
+#import "Settings/FZTranslatePages.h"
+#import "Redesign/Player/FZRLyricsLook.h"
 
 NSString *const FZRKeyPlayerContext = @"fz.redesign.player.context";
 NSString *const FZRKeyPlayerDownload = @"fz.redesign.player.download";
@@ -311,8 +315,9 @@ static UILabel *extraLabel(NSString *text, NSInteger tag) {
 }
 
 static NSString *FZRLyricsChoices(void) {
-    return [[NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
-            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""] stringByAppendingString:FZRLyricsLookKey()];
+    return [[NSString stringWithFormat:@"%d%d%d%d%@|%d%ld%@|", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
+            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @"",
+            FZHidden(FZKeyLyricsGoogleTranslate), (long)FZLyricsTranslatorChosen(), FZLyricsTranslateTarget() ?: @""] stringByAppendingString:FZRLyricsLookKey()];
 }
 
 - (BOOL)showSong:(NSString *)songID {
@@ -479,14 +484,16 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     [text paintBase:unsung lit:lit];
     // The style's glow, scaled by the look's; a style without one glows white on its sung words when the look asks.
     CGFloat glow = FZRLyricsLookNow().glow;
-    for (UILabel *label in @[text.base, text.lit]) {
-        if (glow > 0 && (style.glow || label == text.lit)) {
-            label.layer.shadowColor = (style.glow ?: UIColor.whiteColor).CGColor;
-            label.layer.shadowRadius = (style.glow ? style.glowRadius : 6) * glow;
-            label.layer.shadowOffset = CGSizeZero;
-            label.layer.shadowOpacity = style.glow ? (label == text.lit ? 1 : 0.35) : 0.45;
+    text.lit.layer.shadowOpacity = 0;   // its holder glows instead (not cut by the fill's mask)
+    for (UIView *view in @[text.base, text.litGlow]) {
+        BOOL isLit = view == text.litGlow;
+        if (glow > 0 && (style.glow || isLit)) {
+            view.layer.shadowColor = (style.glow ?: UIColor.whiteColor).CGColor;
+            view.layer.shadowRadius = (style.glow ? style.glowRadius : 6) * glow;
+            view.layer.shadowOffset = CGSizeZero;
+            view.layer.shadowOpacity = style.glow ? (isLit ? 1 : 0.35) : 0.45;
         } else {
-            label.layer.shadowOpacity = 0;
+            view.layer.shadowOpacity = 0;
         }
     }
     if (!sung) [text showUnlit];
@@ -1973,12 +1980,82 @@ static const NSTimeInterval kRest = 4;
         return action;
     };
     NSMutableArray *choices = [NSMutableArray arrayWithObject:toggle(@"Word by Word", @"text.word.spacing", FZRKeyLyricsWords, FZEnabled(FZRKeyLyricsWords))];
-    if (_lyrics.hasTranslation) [choices addObject:toggle(@"Translation", @"translate", FZRKeyLyricsTranslation, FZHidden(FZRKeyLyricsTranslation))];
-    if (_lyrics.hasPronunciation) [choices addObject:toggle(@"Pronunciation", @"character.phonetic", FZRKeyLyricsPronunciation, FZHidden(FZRKeyLyricsPronunciation))];
+    if (FZEnabled(FZRKeyLyricsWords)) [choices addObject:toggle(@"Simulate Word Timing", @"wand.and.stars", FZRKeyLyricsSimulate, FZHidden(FZRKeyLyricsSimulate))];
+    [choices addObject:toggle(@"Pronunciation", @"character.phonetic", FZRKeyLyricsPronunciation, FZHidden(FZRKeyLyricsPronunciation))];
     [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:choices]];
+    // The look: Retrine's presets, and the sliders' page.
+    NSMutableArray *looks = [NSMutableArray array];
+    NSArray<NSString *> *presets = FZRLyricsLookPresetNames();
+    NSInteger presetNow = FZRLyricsLookPresetIndex(FZRLyricsLookNow());
+    for (NSUInteger i = 0; i < presets.count; i++) {
+        UIAction *preset = [UIAction actionWithTitle:presets[i] image:nil identifier:nil handler:^(UIAction *a) {
+            FZRSetLyricsLook(FZRLyricsLookPreset(i));
+            [weakSelf lyricsChoicesChanged];
+        }];
+        if ((NSInteger)i == presetNow) preset.state = UIMenuElementStateOn;
+        [looks addObject:preset];
+    }
+    [looks addObject:[UIAction actionWithTitle:@"Adjust Look…" image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil
+                                       handler:^(UIAction *a) { [weakSelf openLyricsPage:FZRLyricsLookPage()]; }]];
+    UIMenu *look = [UIMenu menuWithTitle:@"Look" image:[UIImage systemImageNamed:@"textformat.size"] identifier:nil options:0 children:looks];
+    look.subtitle = presetNow >= 0 && (NSUInteger)presetNow < presets.count ? presets[(NSUInteger)presetNow] : @"Your own";
+    // Translation: on or off, the translator, the language, and the offline languages, as in Settings → Lyrics.
+    BOOL translating = FZHidden(FZKeyLyricsGoogleTranslate);
+    NSMutableArray *translate = [NSMutableArray array];
+    UIAction *onOff = [UIAction actionWithTitle:@"Translate Lyrics" image:[UIImage systemImageNamed:@"translate"] identifier:nil handler:^(UIAction *a) {
+        FZSetEnabled(FZKeyLyricsGoogleTranslate, !translating);
+        if (!translating) FZSetEnabled(FZRKeyLyricsTranslation, YES);
+        [weakSelf lyricsChoicesChanged];
+    }];
+    onOff.state = translating ? UIMenuElementStateOn : UIMenuElementStateOff;
+    [translate addObject:onOff];
+    if (translating || _lyrics.hasTranslation) [translate addObject:toggle(@"Show Translation", @"text.below.photo", FZRKeyLyricsTranslation, FZHidden(FZRKeyLyricsTranslation))];
+    NSArray<NSString *> *translators = @[@"Google Translate", @"On this iPhone (offline)", @"Apple Translate"];
+    NSMutableArray *which = [NSMutableArray array];
+    for (NSInteger i = 0; i < (NSInteger)translators.count; i++) {
+        UIAction *pick = [UIAction actionWithTitle:translators[(NSUInteger)i] image:nil identifier:nil handler:^(UIAction *a) {
+            [[FZSettings defaults] setInteger:i forKey:FZKeyLyricsTranslator];
+            [weakSelf lyricsChoicesChanged];
+        }];
+        if (i == FZLyricsTranslatorChosen()) pick.state = UIMenuElementStateOn;
+        if (i == FZTranslatorApple && !FZAppleTranslateAvailable()) { pick.attributes = UIMenuElementAttributesDisabled; pick.subtitle = @"Needs iOS 18 or later"; }
+        if (i == FZTranslatorOffline && !FZOfflineTranslateAvailable()) { pick.attributes = UIMenuElementAttributesDisabled; pick.subtitle = @"Not in this build"; }
+        [which addObject:pick];
+    }
+    UIMenu *translatorMenu = [UIMenu menuWithTitle:@"Translator" image:[UIImage systemImageNamed:@"character.bubble"] identifier:nil options:0 children:which];
+    translatorMenu.subtitle = translators[(NSUInteger)FZLyricsTranslatorChosen()];
+    [translate addObject:translatorMenu];
+    NSString *into = [[FZSettings defaults] stringForKey:FZKeyLyricsTranslateInto] ?: @"";
+    NSUInteger intoIndex = [FZLyricsTranslateTags() indexOfObject:into];
+    UIAction *language = [UIAction actionWithTitle:@"Translate Into…" image:[UIImage systemImageNamed:@"globe"] identifier:nil
+                                           handler:^(UIAction *a) { [weakSelf openLyricsPage:FZTranslateIntoPage()]; }];
+    language.subtitle = FZLyricsTranslateNames()[intoIndex == NSNotFound ? 0 : intoIndex];
+    [translate addObject:language];
+    if (FZOfflineTranslateAvailable()) {
+        [translate addObject:[UIAction actionWithTitle:@"Offline Languages…" image:[UIImage systemImageNamed:@"arrow.down.circle"] identifier:nil
+                                               handler:^(UIAction *a) { [weakSelf openLyricsPage:FZOfflineLanguagesPage()]; }]];
+    }
+    UIMenu *translation = [UIMenu menuWithTitle:@"Translation" image:[UIImage systemImageNamed:@"translate"] identifier:nil options:0 children:translate];
+    translation.subtitle = translating ? translators[(NSUInteger)FZLyricsTranslatorChosen()] : @"Off";
+    [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[look, translation]]];
     UIMenu *menu = [UIMenu menuWithTitle:@"Lyrics" image:[UIImage systemImageNamed:@"quote.bubble"] identifier:nil options:0 children:items];
     menu.subtitle = current.name;
     return menu;
+}
+
+// One of the lyrics settings' pages over the player, closed with Done; the lyrics are built again after.
+- (void)openLyricsPage:(UIViewController *)page {
+    if (!page || self.presentedViewController) return;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    nav.modalInPresentation = YES;
+    __weak typeof(self) weakSelf = self;
+    __weak UINavigationController *weakNav = nav;
+    page.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithPrimaryAction:[UIAction actionWithTitle:@"Done" image:nil identifier:nil handler:^(UIAction *a) {
+        [weakNav dismissViewControllerAnimated:YES completion:^{ [weakSelf lyricsChoicesChanged]; }];
+    }]];
+    page.navigationItem.rightBarButtonItem.style = UIBarButtonItemStyleDone;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)lyricsChoicesChanged {

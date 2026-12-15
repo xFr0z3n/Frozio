@@ -119,11 +119,16 @@ static void fixNameChevron(UIViewController *vc) {
     }
 }
 
+void FZRArtistHeaderUpdate(UIViewController *vc);
+static BOOL isLibraryArtistPage(UIViewController *vc) { return [pageTypeOf(vc) hasSuffix:@".ArtistWrapper"]; }
+
 static IMP fz_origAppear, fz_origDisappear;
 static void fz_appear(UIViewController *self, SEL _cmd, BOOL animated) {
     ((void (*)(id, SEL, BOOL))fz_origAppear)(self, _cmd, animated);
     if (!isArtistPage(self)) return;
     fixNameChevron(self);
+    BOOL library = isLibraryArtistPage(self);
+    if (library) FZRArtistHeaderUpdate(self);
     // SwiftUI redraws the header as it loads and scrolls: checked again while the page is on screen.
     NSTimer *old = objc_getAssociatedObject(self, &kArtistTimerKey);
     [old invalidate];
@@ -132,6 +137,7 @@ static void fz_appear(UIViewController *self, SEL _cmd, BOOL animated) {
         UIViewController *vc = weak;
         if (!vc || !vc.view.window) { [t invalidate]; return; }
         fixNameChevron(vc);
+        if (library) FZRArtistHeaderUpdate(vc);
     }];
     objc_setAssociatedObject(self, &kArtistTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -146,7 +152,9 @@ static void fz_disappear(UIViewController *self, SEL _cmd, BOOL animated) {
 static IMP fz_origPageLayout;
 static void fz_pageLayout(UIViewController *self, SEL _cmd) {
     ((void (*)(id, SEL))fz_origPageLayout)(self, _cmd);
-    if (objc_getAssociatedObject(self, &kArtistTimerKey)) fixNameChevron(self);
+    if (!objc_getAssociatedObject(self, &kArtistTimerKey)) return;
+    fixNameChevron(self);
+    if (isLibraryArtistPage(self)) FZRArtistHeaderUpdate(self);
 }
 
 void FZRInstallArtistChevrons(void) {

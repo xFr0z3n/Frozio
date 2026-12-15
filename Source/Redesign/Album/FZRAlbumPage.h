@@ -34,3 +34,11 @@ extern NSString *const FZRKeyAlbumMeta;       // "fz.redesign.album.meta": the g
 
 /// The redesigned pages' options page (Frozio settings → Appearance → Redesigned pages).
 UIViewController *FZRRedesignOptionsPage(void);
+
+/// The album page's header on NaviMus's artist page (FZRArtistHeader.m): picture, name, the albums · songs · time line,
+/// and shuffle / Play / heart (which: 0, 1, 2).
+UIView *FZRArtistHeaderMake(void);
+CGFloat FZRArtistHeaderHeight(UIView *header, CGFloat width);
+void FZRArtistHeaderSet(UIView *header, UIImage *picture, NSString *name, NSString *info, BOOL loved);
+UIControl *FZRArtistHeaderControl(UIView *header, NSInteger which);
+UILabel *FZRArtistHeaderTitle(UIView *header);

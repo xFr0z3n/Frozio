@@ -1095,6 +1095,8 @@ UIViewController *FZRRedesignOptionsPage(void) {
     FZModRow *download = FZWithSymbol(FZSwitchRow(@"Button beside Play", @"Download, + or Love, as chosen below.", FZRKeyAlbumDownload), @"arrow.down.circle");
     FZModRow *button = FZWithSymbol(FZChoiceRow(@"That button", nil, FZRKeyAlbumButton, @[@"Download", @"+ (Add to Playlist)", @"Love"], 0), @"heart");
     FZModRow *meta = FZWithSymbol(FZSwitchRow(@"Genre, type and year", nil, FZRKeyAlbumMeta), @"text.alignleft");
+    extern NSString *const FZRKeyArtistHeader;
+    FZModRow *artistPage = FZWithSymbol(FZSwitchRow(@"Artist pages like albums", @"The artist's picture square across the top, with shuffle, Play and the heart as an album has them. The albums under it stay NaviMus's.", FZRKeyArtistHeader), @"person.crop.square");
     FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Redesigned playlists", @"Frozio's playlist page: a big cover, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
     FZModRow *reveal = FZWithSymbol(FZSwitchRow(@"Fade in when ready", @"The page appears in one smooth fade once its cover, colour and songs are in, instead of piece by piece. At once with Snappy.", FZRKeyReveal), @"sparkles.rectangle.stack");
     FZModRow *barWhite = FZWithSymbol(FZSwitchRow(@"White bar buttons", @"Off keeps NaviMus's tint.", FZRKeyBarWhite), @"paintbrush");
@@ -1103,7 +1105,45 @@ UIViewController *FZRRedesignOptionsPage(void) {
     [sections addObjectsFromArray:FZRPlayerOptionSections()];
     [sections addObject:FZRAnimatedCoversSection()];
     [sections addObjectsFromArray:@[
-        FZNotedSection(@"Album", @[reveal, circleActions, shuffle, download, button, meta, playlistPage], @"Changes show the next time a page opens."),
+        FZNotedSection(@"Album", @[reveal, circleActions, shuffle, download, button, meta, playlistPage, artistPage], @"Changes show the next time a page opens."),
     ]];
     return [[FZModPage alloc] initWithTitle:@"Redesigned pages" intro:nil sections:sections footer:nil];
+}
+
+#pragma mark - the album header for NaviMus's artist page
+
+UIView *FZRArtistHeaderMake(void) {
+    FZRAlbumHeader *header = [FZRAlbumHeader new];
+    header.fieldColor = UIColor.blackColor;   // NaviMus's artist list under it is black
+    header.backgroundColor = UIColor.blackColor;
+    header.meta.hidden = YES;
+    [header.download setSymbol:@"heart"];
+    header.download.accessibilityLabel = @"Love";
+    return header;
+}
+
+CGFloat FZRArtistHeaderHeight(UIView *header, CGFloat width) {
+    return [header isKindOfClass:FZRAlbumHeader.class] ? [(FZRAlbumHeader *)header heightForWidth:width] : 0;
+}
+
+void FZRArtistHeaderSet(UIView *view, UIImage *picture, NSString *name, NSString *info, BOOL loved) {
+    if (![view isKindOfClass:FZRAlbumHeader.class]) return;
+    FZRAlbumHeader *header = (FZRAlbumHeader *)view;
+    if (picture) header.picture.image = picture;
+    header.title.text = name;
+    header.artist.text = info;
+    header.artist.accessibilityTraits = UIAccessibilityTraitStaticText;
+    [header.download setSymbol:loved ? @"heart.fill" : @"heart"];
+    header.download.accessibilityLabel = loved ? @"Unlove" : @"Love";
+    [header setNeedsLayout];
+}
+
+UIControl *FZRArtistHeaderControl(UIView *view, NSInteger which) {
+    if (![view isKindOfClass:FZRAlbumHeader.class]) return nil;
+    FZRAlbumHeader *header = (FZRAlbumHeader *)view;
+    return which == 0 ? header.shuffle : which == 1 ? (UIControl *)header.play : header.download;
+}
+
+UILabel *FZRArtistHeaderTitle(UIView *view) {
+    return [view isKindOfClass:FZRAlbumHeader.class] ? ((FZRAlbumHeader *)view).title : nil;
 }

@@ -83,12 +83,33 @@ NSString *FZLyricsLanguage(NSArray<NSString *> *texts) {
     return baseLanguage(language);
 }
 
+// The language to translate from: the song's most likely language other than the one asked for. Songs that mix
+// languages (a Spanish song with English verses) are often "mostly English" to the recognizer, which would leave
+// the Spanish untranslated. Lines already in the target come back unchanged and are dropped later.
+static NSString *sourceLanguage(NSArray<NSString *> *texts, NSString *goal) {
+    NSString *joined = [texts componentsJoinedByString:@"\n"];
+    if (joined.length < 8 || !goal) return nil;
+    NLLanguageRecognizer *recognizer = [NLLanguageRecognizer new];
+    [recognizer processString:joined];
+    NSDictionary<NLLanguage, NSNumber *> *guesses = [recognizer languageHypothesesWithMaximum:4];
+    NSString *best = nil;
+    double bestScore = 0;
+    for (NLLanguage language in guesses) {
+        NSString *base = baseLanguage(language);
+        double score = guesses[language].doubleValue;
+        if ([base isEqualToString:goal] || score < 0.08) continue;
+        if (score > bestScore) { best = base; bestScore = score; }
+    }
+    FZLog("translate: guesses %@ → from %@", guesses, best ?: [NSString stringWithFormat:@"(none: already %@)", goal]);
+    return best;
+}
+
 // The offline model, only with both languages on the phone (it never waits for a download). Within 20 s.
 static void translateOffline(NSArray<NSString *> *texts, NSString *target, void (^done)(NSArray<NSString *> *)) {
     Class c = offlineClass();
-    NSString *source = FZLyricsLanguage(texts), *goal = baseLanguage(target);
-    if (!c || !source || !goal) { done(nil); return; }
-    if ([source isEqualToString:goal]) {
+    NSString *goal = baseLanguage(target), *source = sourceLanguage(texts, goal);
+    if (!c || !goal) { FZLog("translate: offline translator missing"); done(nil); return; }
+    if (!source) {
         NSMutableArray *none = [NSMutableArray array];
         for (NSUInteger i = 0; i < texts.count; i++) [none addObject:@""];
         done(none);
@@ -111,7 +132,10 @@ static void translateOffline(NSArray<NSString *> *texts, NSString *target, void 
         finished = YES;
         done(result);
     };
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ finish(nil); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!finished) FZLog("translate: offline took over 20 s");
+        finish(nil);
+    });
     void (^answer)(NSArray<NSString *> *, NSString *) = ^(NSArray<NSString *> *translated, NSString *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (translated.count != asked.count) { FZLog("translate: offline failed: %@", error ?: @"no answer"); finish(nil); return; }
@@ -122,6 +146,7 @@ static void translateOffline(NSArray<NSString *> *texts, NSString *target, void 
                 NSUInteger at = indexes[i].unsignedIntegerValue;
                 result[at] = [text isEqualToString:texts[at]] ? @"" : text;
             }
+            FZLog("translate: offline %@ → %@ done (%lu lines)", source, goal, (unsigned long)asked.count);
             finish(result);
         });
     };
@@ -131,7 +156,7 @@ static void translateOffline(NSArray<NSString *> *texts, NSString *target, void 
 // Apple's Translate (Swift, FZAppleTranslate in Source/Probe), with both languages downloaded in Apple's Translate.
 static void translateApple(NSArray<NSString *> *texts, NSString *target, void (^done)(NSArray<NSString *> *)) {
     Class c = NSClassFromString(@"FZAppleTranslate");
-    NSString *source = FZLyricsLanguage(texts), *goal = baseLanguage(target);
+    NSString *goal = baseLanguage(target), *source = sourceLanguage(texts, goal);
     SEL sel = NSSelectorFromString(@"translate:source:target:completion:");
     if (!c || !source || !goal || ![c respondsToSelector:sel]) { done(nil); return; }
     void (^answer)(NSArray<NSString *> *) = ^(NSArray<NSString *> *translated) {
