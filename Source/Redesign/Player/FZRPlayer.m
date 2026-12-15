@@ -2029,8 +2029,8 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
 }
 
 // chroma.pw's player menu, top to bottom (the user's screenshot): Add to playlist, Add to Queue and Share in a row;
-// Speed, pitch and reverb; AutoMix; Music Haptics; Artwork; Lyrics; Exclude track from your taste profile (here
-// NaviMus's Love, its counterpart); More. What Frozio can't do yet is there, greyed, until it lands.
+// Speed, pitch and reverb; Artwork; Lyrics; Exclude track from your taste profile (here NaviMus's Love, its
+// counterpart); More. AutoMix and Music Haptics are left out: NaviMus has neither (they sat there greyed, build 91).
 - (UIMenu *)moreMenu {
     __weak typeof(self) weakSelf = self;
     UIAction *playlist = [UIAction actionWithTitle:@"Add to playlist" image:[UIImage systemImageNamed:@"text.badge.plus"] identifier:nil handler:^(UIAction *a) {
@@ -2043,17 +2043,10 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     UIMenu *top = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[playlist, queue, share]];
     if (@available(iOS 16.0, *)) top.preferredElementSize = UIMenuElementSizeMedium;
 
-    UIAction *noMix = [UIAction actionWithTitle:@"None" image:nil identifier:nil handler:^(UIAction *a) {}];
-    noMix.state = UIMenuElementStateOn;
-    UIMenu *automix = [UIMenu menuWithTitle:@"AutoMix" image:[UIImage systemImageNamed:@"arrow.triangle.merge"] identifier:nil options:0
-                                   children:@[noMix, comingAction(@"AutoMix", nil, nil), comingAction(@"Crossfade", nil, nil)]];
-    automix.subtitle = @"None";
-    UIAction *haptics = comingAction(@"Music Haptics", @"iphone.radiowaves.left.and.right", @"Needs iOS 18 and Apple Music's tracks");
-
     UIMenu *artwork = [self artworkMenu];
     UIMenu *lyrics = [self lyricsLookMenu];
     UIMenu *features = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline
-                                    children:@[[self speedMenu], automix, haptics, artwork, lyrics, [self lyricsSourceMenu]]];
+                                    children:@[[self speedMenu], artwork, lyrics, [self lyricsSourceMenu]]];
 
     UIAction *love = [UIAction actionWithTitle:@"Love" image:[UIImage systemImageNamed:@"heart"] identifier:nil handler:^(UIAction *a) { [weakSelf love]; }];
     UIMenu *more = [self naviMusMoreMenu];
