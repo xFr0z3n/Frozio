@@ -91,7 +91,9 @@ static FZSyncedLyrics *lyricsFromResult(SGLyricsResult *result, NSString *songID
         if (i + 1 == starts.count && !texts[i].length) continue;   // taurus's empty last line
         [lines addObject:@{@"start": starts[i], @"value": texts[i]}];
     }
-    return lyricsFromLines(lines, songID, 0, source);
+    FZSyncedLyrics *lyrics = lyricsFromLines(lines, songID, 0, source);
+    if (result.karaokeLines.count && SGKaraokeLinesTiming(result.karaokeLines) != SGKaraokeTimingNone) lyrics.karaokeLines = result.karaokeLines;
+    return lyrics;
 }
 
 #pragma mark imported .lrc files
