@@ -235,18 +235,42 @@ static BOOL tabBarShownIn(UITabBarController *tabs) {
         && CGRectGetMinY([bar convertRect:bar.bounds toView:tabs.view]) < tabs.view.bounds.size.height - 1;
 }
 
+static NSHashTable<UIView *> *sFadedBands;
+static char kFadedAlphaKey;
+static void fadeBand(UIView *band, BOOL faded) {
+    if (!band) return;
+    NSNumber *before = objc_getAssociatedObject(band, &kFadedAlphaKey);
+    if (faded) {
+        if (!before) objc_setAssociatedObject(band, &kFadedAlphaKey, @(band.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (band.alpha != 0) band.alpha = 0;
+        if (!sFadedBands) sFadedBands = [NSHashTable weakObjectsHashTable];
+        [sFadedBands addObject:band];
+    } else if (before) {
+        band.alpha = before.doubleValue;
+        objc_setAssociatedObject(band, &kFadedAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [sFadedBands removeObject:band];
+    }
+}
+
 void FZRSetNaviMusMiniHidden(UITabBarController *tabs, BOOL hidden) {
     if (sShown || sBusy) return;   // NaviMus's player is in use; it's hidden again when that ends
     // Edit mode (the tab bar hidden) or a menu up: nothing of NaviMus's stays masked.
-    // A menu up (Edit may follow) unmasks the band SwiftUI rebuilds, not NaviMus's visible card: it showed under
-    // Frozio's mini player for as long as the menu was up (device, build 91).
+    // A menu up (Edit may follow): the band SwiftUI rebuilds is unmasked, as Edit needs, but kept transparent instead.
+    // Unmasked as it was, NaviMus's mini player (its title and buttons are in the band) showed under Frozio's for as
+    // long as the menu was up (device, builds 88 to 91). Frozio's own backdrop stays behind the tab bar.
     if (hidden && tabBarShownIn(tabs) && CACurrentMediaTime() < sHoldUntil) {
-        UIView *card = sCard ?: rootCard(tabs);
-        for (UIView *view in sHiddenBands.allObjects) if (view != card) hideBand(view, NO, 0);
-        sBand = nil;
+        NSMutableArray<UIView *> *bands = [sHiddenBands.allObjects mutableCopy];
+        UIView *band = contentBand(tabs);
+        if (band && ![bands containsObject:band]) [bands addObject:band];
+        for (UIView *view in bands) {
+            hideBand(view, NO, 0);
+            fadeBand(view, YES);
+        }
+        sCard = sBand = nil;
         return;
     }
     if (hidden && !tabBarShownIn(tabs)) hidden = NO;
+    for (UIView *view in sFadedBands.allObjects) fadeBand(view, NO);
     if (!hidden) {
         for (UIView *view in sHiddenBands.allObjects) hideBand(view, NO, 0);
         sCard = sBand = nil;
