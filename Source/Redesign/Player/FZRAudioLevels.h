@@ -25,3 +25,7 @@ void FZInstallAudioLevels(void);
 FZRAudioFrame FZRAudioLevelsNow(void);
 /// YES while the levels come from the music itself rather than the made-up pulse.
 BOOL FZRAudioLevelsLive(void);
+
+/// NaviMus's playback speed, as last set on its (unmuted) AVPlayer; 0 until it set one. Now Playing's rate lags behind
+/// it (device, build 98: 0.75 shown while NaviMus played and reported 1.0).
+double FZRNaviMusSpeed(void);

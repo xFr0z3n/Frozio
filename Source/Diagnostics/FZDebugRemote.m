@@ -103,6 +103,8 @@ static void dumpView(UIView *v, NSInteger depth, NSInteger maxDepth, BOOL all, N
 
 static void dumpAX(id element, NSInteger depth, NSMutableString *out, NSInteger *count) {
     if (depth > 40 || *count > 3000) return;
+    // What VoiceOver skips: hidden from it, or inside a view that is.
+    if ([element respondsToSelector:@selector(accessibilityElementsHidden)] && [element accessibilityElementsHidden]) return;
     NSArray *children = nil;
     if ([element respondsToSelector:@selector(accessibilityElements)]) children = [element accessibilityElements];
     if (!children.count && [element respondsToSelector:@selector(accessibilityElementCount)]) {

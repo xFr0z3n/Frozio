@@ -18,6 +18,7 @@
 #import "Redesign/Kit/FZRField.h"
 #import "Redesign/Kit/FZRKawarp.h"
 #import "Redesign/Player/FZRQueue.h"
+#import "Redesign/Player/FZRAudioLevels.h"
 #import "Redesign/Data/FZServer.h"
 #import "Redesign/Data/FZRExplicit.h"
 #import "Redesign/FZRNaviMusControls.h"
@@ -2025,18 +2026,36 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
 // NaviMus's playback speed through its own rate handler, when it has one.
 - (UIMenuElement *)speedMenu {
     MPRemoteCommand *rate = MPRemoteCommandCenter.sharedCommandCenter.changePlaybackRateCommand;
-    if (!FZRemoteHandles(rate)) return comingAction(@"Speed, pitch and reverb", @"slider.horizontal.3", @"NaviMus doesn't take speed from outside yet");
-    NSNumber *now = FZNowPlayingInfo()[MPNowPlayingInfoPropertyDefaultPlaybackRate] ?: @1;
+    if (!FZRemoteHandles(rate)) return comingAction(@"Speed", @"slider.horizontal.3", @"NaviMus doesn't take speed from outside yet");
+    // The speed playing now: NaviMus leaves Now Playing's default rate at 1 (the tick stayed on 1× after 1.25×,
+    // build 96), and its playing rate lags (0.75 shown while NaviMus played 1.0, build 98). The rate NaviMus last set
+    // on its player is the truth; else the last chosen here, else 1.
+    static NSNumber *chosen;
+    double set = FZRNaviMusSpeed();
+    NSNumber *now = set > 0.01 ? @(set) : (chosen ?: @1);
     NSMutableArray *rates = [NSMutableArray array];
     for (NSNumber *value in @[@0.5, @0.75, @1, @1.25, @1.5, @2]) {
         UIAction *action = [UIAction actionWithTitle:[NSString stringWithFormat:@"%g×", value.doubleValue] image:nil identifier:nil handler:^(UIAction *a) {
-            BOOL ok = FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
-            FZLog("player: speed %@ → %d", value, ok);
+            // NaviMus's rate handler ignores the rate asked for and steps to its next speed, round 0.5 → 0.75 → 1 →
+            // 1.25 → 1.5 → 2 (device, build 96: picking 1× gave 1.5×, then 2×). It's stepped as often as it takes.
+            NSArray<NSNumber *> *cycle = @[@0.5, @0.75, @1, @1.25, @1.5, @2];
+            double setNow = FZRNaviMusSpeed();
+            NSNumber *from = setNow > 0.01 ? @(setNow) : (chosen ?: @1);
+            NSUInteger start = NSNotFound, target = [cycle indexOfObject:value];
+            for (NSUInteger i = 0; i < cycle.count; i++) if (fabs(cycle[i].doubleValue - from.doubleValue) < 0.01) start = i;
+            NSUInteger steps = start == NSNotFound ? 1 : (target + cycle.count - start) % cycle.count;
+            for (NSUInteger i = 0; i < steps; i++) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
+                });
+            }
+            chosen = value;
+            FZLog("player: speed %@ → %@ in %lu steps", from, value, (unsigned long)steps);
         }];
         action.state = fabs(now.doubleValue - value.doubleValue) < 0.01 ? UIMenuElementStateOn : UIMenuElementStateOff;
         [rates addObject:action];
     }
-    UIMenu *menu = [UIMenu menuWithTitle:@"Speed, pitch and reverb" image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil options:0 children:rates];
+    UIMenu *menu = [UIMenu menuWithTitle:@"Speed" image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil options:0 children:rates];
     menu.subtitle = [NSString stringWithFormat:@"%g×", now.doubleValue];
     return menu;
 }
