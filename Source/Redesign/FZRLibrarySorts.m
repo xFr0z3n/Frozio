@@ -115,18 +115,49 @@ static BOOL isAlbumSortMenu(NSArray<UIMenuElement *> *children) {
         && [titles containsObject:@"Random"] && ![titles containsObject:@"Year (newest first)"];
 }
 
-static NSArray<UIMenuElement *> *extraAlbumSorts(void) {
+// NaviMus hasn't stored a sort yet (a fresh install, where the user never picked one): Year did nothing at all, and the
+// alert asking to pick one of NaviMus's own sorts first never showed, the menu still closing (device, build 91). NaviMus's
+// own ticked sort (else Name) is run instead, NaviMus stores it, Frozio learns the key from that, and then applies its own.
+static void runNaviMusSort(NSArray<UIMenuElement *> *children) {
+    UIAction *pick = nil;
+    for (UIMenuElement *child in children) {
+        if (![child isKindOfClass:UIAction.class]) continue;
+        UIAction *action = (UIAction *)child;
+        if (action.state == UIMenuElementStateOn) { pick = action; break; }
+        if (!pick && [action.title isEqualToString:@"Name"]) pick = action;
+    }
+    if (!pick) return;
+    @try {
+        void (^handler)(UIAction *) = [pick valueForKey:@"handler"];
+        if (handler) handler(pick);
+        FZLog("library: NaviMus's own \"%@\" sort run to learn its key", pick.title);
+    } @catch (NSException *e) {
+        FZLogError("library: NaviMus's sort action couldn't be run (%@)", e.name);
+    }
+}
+
+static void applySort(NSString *type, NSArray<UIMenuElement *> *children) {
+    if (storeType(type)) return;
+    runNaviMusSort(children);
+    // SwiftUI writes its stored value on the next turn of the run loop; by then the menu is gone too.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (storeType(type)) return;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ tellKeyUnknown(); });
+    });
+}
+
+static NSArray<UIMenuElement *> *extraAlbumSorts(NSArray<UIMenuElement *> *children) {
     NSString *current = storedType();
     BOOL newestFirst = FZFlag(kYearNewestFirst, YES);
     UIAction *newest = [UIAction actionWithTitle:@"Year (newest first)" image:nil identifier:nil handler:^(UIAction *a) {
         FZSetEnabled(kYearNewestFirst, YES);
-        if (!storeType(@"byYear")) tellKeyUnknown();
+        applySort(@"byYear", children);
     }];
     UIAction *oldest = [UIAction actionWithTitle:@"Year (oldest first)" image:nil identifier:nil handler:^(UIAction *a) {
         FZSetEnabled(kYearNewestFirst, NO);
-        if (!storeType(@"byYear")) tellKeyUnknown();
+        applySort(@"byYear", children);
     }];
-    UIAction *favourites = [UIAction actionWithTitle:@"Favourites" image:nil identifier:nil handler:^(UIAction *a) { if (!storeType(@"starred")) tellKeyUnknown(); }];
+    UIAction *favourites = [UIAction actionWithTitle:@"Favourites" image:nil identifier:nil handler:^(UIAction *a) { applySort(@"starred", children); }];
     BOOL byYear = [current isEqualToString:@"byYear"];
     newest.state = byYear && newestFirst ? UIMenuElementStateOn : UIMenuElementStateOff;
     oldest.state = byYear && !newestFirst ? UIMenuElementStateOn : UIMenuElementStateOff;
@@ -140,7 +171,7 @@ static NSArray *fz_children(UIMenu *self, SEL _cmd) {
     if (!FZEnabled(FZKeyLibrarySorts) || !isAlbumSortMenu(children)) return children;
     NSArray *extended = objc_getAssociatedObject(self, &kExtendedKey);
     if (!extended) {
-        extended = [children arrayByAddingObjectsFromArray:extraAlbumSorts()];
+        extended = [children arrayByAddingObjectsFromArray:extraAlbumSorts(children)];
         objc_setAssociatedObject(self, &kExtendedKey, extended, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         FZLog("library: Year and Favourites added to NaviMus's album sort menu");
     }
