@@ -2025,18 +2025,23 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
 // NaviMus's playback speed through its own rate handler, when it has one.
 - (UIMenuElement *)speedMenu {
     MPRemoteCommand *rate = MPRemoteCommandCenter.sharedCommandCenter.changePlaybackRateCommand;
-    if (!FZRemoteHandles(rate)) return comingAction(@"Speed, pitch and reverb", @"slider.horizontal.3", @"NaviMus doesn't take speed from outside yet");
-    NSNumber *now = FZNowPlayingInfo()[MPNowPlayingInfoPropertyDefaultPlaybackRate] ?: @1;
+    if (!FZRemoteHandles(rate)) return comingAction(@"Speed", @"slider.horizontal.3", @"NaviMus doesn't take speed from outside yet");
+    // The speed playing now: NaviMus leaves Now Playing's default rate at 1, so the menu kept its tick on 1× after
+    // 1.25× was chosen (device, build 96). The playing rate when there is one, else the last chosen.
+    static NSNumber *chosen;
+    NSNumber *playing = FZNowPlayingInfo()[MPNowPlayingInfoPropertyPlaybackRate];
+    NSNumber *now = playing.doubleValue > 0.01 ? playing : (chosen ?: FZNowPlayingInfo()[MPNowPlayingInfoPropertyDefaultPlaybackRate] ?: @1);
     NSMutableArray *rates = [NSMutableArray array];
     for (NSNumber *value in @[@0.5, @0.75, @1, @1.25, @1.5, @2]) {
         UIAction *action = [UIAction actionWithTitle:[NSString stringWithFormat:@"%g×", value.doubleValue] image:nil identifier:nil handler:^(UIAction *a) {
             BOOL ok = FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
+            if (ok) chosen = value;
             FZLog("player: speed %@ → %d", value, ok);
         }];
         action.state = fabs(now.doubleValue - value.doubleValue) < 0.01 ? UIMenuElementStateOn : UIMenuElementStateOff;
         [rates addObject:action];
     }
-    UIMenu *menu = [UIMenu menuWithTitle:@"Speed, pitch and reverb" image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil options:0 children:rates];
+    UIMenu *menu = [UIMenu menuWithTitle:@"Speed" image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil options:0 children:rates];
     menu.subtitle = [NSString stringWithFormat:@"%g×", now.doubleValue];
     return menu;
 }
