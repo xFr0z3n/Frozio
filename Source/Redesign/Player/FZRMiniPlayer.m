@@ -338,12 +338,12 @@ static char kBarGlassKey;
     CGFloat top = round((b.size.height - titleHeight - routeHeight) / 2);
     CGFloat bylineNatural = _byline.text.length ? ceil([_byline sizeThatFits:CGSizeMake(CGFLOAT_MAX, titleHeight)].width) : 0;
     CGFloat titleNatural = ceil([_title sizeThatFits:CGSizeMake(CGFLOAT_MAX, titleHeight)].width);
-    // The title comes first (device, build 94: a long title and two artists left "Sleep…" and "• Yeat, Lil U…", the
-    // byline having taken up to 60 %). A title that doesn't fit gets the line to itself, as in Apple Music's mini
-    // player; one that fits is followed by as much of the byline as there's room for (none under 44 pt: only its dot).
-    CGFloat titleWidth = MIN(titleNatural, textWidth);
-    CGFloat bylineWidth = MIN(bylineNatural, MAX(0, textWidth - titleWidth));
-    if (bylineWidth < MIN(bylineNatural, 44)) bylineWidth = 0;
+    // One line, the artist always on it (the user, build 98: "blood on the field" showed no artist): the title is cut
+    // short to make room, the artist cut short when it is long. The artist takes at most 40 % while the title needs
+    // the rest, and whatever a short title leaves.
+    CGFloat bylineWidth = MIN(bylineNatural, round(textWidth * 0.4));
+    CGFloat titleWidth = MIN(titleNatural, MAX(0, textWidth - bylineWidth));
+    bylineWidth = MIN(bylineNatural, MAX(0, textWidth - titleWidth));
     _title.frame = CGRectMake(textX, top, titleWidth, titleHeight);
     _byline.frame = CGRectMake(textX + titleWidth, top, bylineWidth, titleHeight);
     _byline.hidden = bylineWidth <= 0;
