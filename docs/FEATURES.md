@@ -611,3 +611,14 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
   to 2017; Year (oldest first) and Name are unchanged.
 - CI: macOS arm64 runners weren't acquired twice ("capacity constraints", run cancelled after 15 min); the Intel runner
   (`macos-15-intel`) failed in `brew install` (openssl `brew link`), so `macos-latest` stays.
+
+## Build 95: mini player title, Snappy wording (`fix/mini-title-priority`, PR #73, 2026-12-15)
+
+- **Mini player title**: the artists could take up to 60 % of the line, so a long title with two artists read
+  "Sleep… • Yeat, Lil U…". The title comes first now: one that doesn't fit has the line to itself (as in Apple Music's
+  mini player); one that fits is followed by as much of the artists as there's room for, none under 44 pt. Checked on
+  the phone: "Sleep monëy (feat. Li…".
+- **Snappy's description** said the player opens twice as fast; with Snappy it opens and closes at once (build 90).
+- Also checked on the phone this round, nothing to fix: first song's back restarts it, the last song's next starts
+  the album over and keeps playing, the player follows a skip at once, Sleep monëy (AftërLyfe (Unreleased)) has
+  LRCLIB's synced lines, an album's Select (edit mode) and ✓, Library → Songs, Playlists, Search, Settings.
