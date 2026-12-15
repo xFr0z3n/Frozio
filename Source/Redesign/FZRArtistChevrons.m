@@ -1,7 +1,7 @@
 // No ">" on NaviMus's artist rows and beside the name on its artist page (the user, build 101): the small chevron SwiftUI draws at the right end of each row
 // of Library → Artists (and Favorite Artists, and their search) is made invisible. The row is still the whole tap
-// target, so tapping anywhere on it, where the chevron was too, opens the artist as before. Only pages titled
-// "…Artists" are touched; every other list keeps its chevrons.
+// target, so tapping anywhere on it, where the chevron was too, opens the artist as before. Only rows that show NaviMus's
+// ArtistRowView are touched; every other list keeps its chevrons.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -9,32 +9,21 @@
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
 
-static IMP fz_origCellLayout;
+static IMP fz_origCellLayout, fz_origTableCellLayout;
 
-static UIViewController *pageOf(UIView *view) {
-    for (UIResponder *r = view.nextResponder; r; r = r.nextResponder) {
-        if ([r isKindOfClass:UIViewController.class]) {
-            UIViewController *vc = (UIViewController *)r;
-            // SwiftUI's own child controllers: the navigation page that holds them names the list.
-            while (vc.parentViewController && !vc.navigationItem.title.length && ![vc.parentViewController isKindOfClass:UINavigationController.class]) {
-                vc = vc.parentViewController;
-            }
-            return vc;
-        }
+// An artist row: its content is NaviMus's ArtistRowView (Library → Artists, Favorite Artists, searches).
+static UIView *artistRowContent(UIView *cell) {
+    for (UIView *sub in cell.subviews) {
+        if ([NSStringFromClass(sub.class) containsString:@"ArtistRowView"]) return sub;
+        for (UIView *inner in sub.subviews) if ([NSStringFromClass(inner.class) containsString:@"ArtistRowView"]) return inner;
     }
     return nil;
 }
 
-static BOOL isArtistsList(UIView *cell) {
-    UIViewController *page = pageOf(cell);
-    NSString *title = page.navigationItem.title ?: page.title;
-    return [title hasSuffix:@"Artists"];
-}
-
 // The chevron: a small SwiftUI shape (6 × 10 pt on the user's phone) near the row's right end.
-static void hideChevrons(UICollectionViewCell *cell) {
+static void hideChevrons(UIView *cell, UIView *content) {
     CGFloat width = cell.bounds.size.width;
-    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithArray:cell.contentView.subviews];
+    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithArray:content.subviews];
     NSUInteger seen = 0;
     while (walk.count && seen < 60) {
         UIView *view = walk.firstObject;
@@ -50,13 +39,28 @@ static void hideChevrons(UICollectionViewCell *cell) {
     }
 }
 
+static void styleRow(UIView *cell) {
+    if (!cell.window) return;
+    UIView *content = artistRowContent(cell);
+    if (!content) return;
+    hideChevrons(cell, content);
+    // SwiftUI fills a row in after its layout pass.
+    __weak UIView *weak = cell;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *row = weak;
+        UIView *again = row ? artistRowContent(row) : nil;
+        if (again) hideChevrons(row, again);
+    });
+}
+
 static void fz_cellLayout(UICollectionViewCell *self, SEL _cmd) {
     ((void (*)(id, SEL))fz_origCellLayout)(self, _cmd);
-    if (!self.window || !isArtistsList(self)) return;
-    hideChevrons(self);
-    // SwiftUI fills a row in after its layout pass.
-    __weak UICollectionViewCell *weak = self;
-    dispatch_async(dispatch_get_main_queue(), ^{ if (weak) hideChevrons(weak); });
+    styleRow(self);
+}
+
+static void fz_tableCellLayout(UITableViewCell *self, SEL _cmd) {
+    ((void (*)(id, SEL))fz_origTableCellLayout)(self, _cmd);
+    styleRow(self);
 }
 
 #pragma mark - the artist page's name
@@ -152,5 +156,6 @@ void FZRInstallArtistChevrons(void) {
     FZLog("artist name chevron: %d/%d/%d", appear, gone, layout);
     if (!FZRRedesignActive()) return;
     BOOL ok = FZHookInstanceMethod(UICollectionViewCell.class, @selector(layoutSubviews), "v@:", (IMP)fz_cellLayout, &fz_origCellLayout, "artists.chevrons");
-    FZLog("artist chevrons: %@", ok ? @"installed" : @"NOT installed");
+    BOOL table = FZHookInstanceMethod(UITableViewCell.class, @selector(layoutSubviews), "v@:", (IMP)fz_tableCellLayout, &fz_origTableCellLayout, "artists.chevrons.table");
+    FZLog("artist chevrons: %@", ok && table ? @"installed" : @"NOT installed");
 }
