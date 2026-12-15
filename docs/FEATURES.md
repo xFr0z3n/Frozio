@@ -538,3 +538,24 @@ From the user's notes on build 84 and the phone's `frozio.log` / `crash.txt`.
 - **Bar circles**: SwiftUI's empty toolbar slot (a hidden Edit button, a bare 35×44 hosting view) no longer gets an empty glass circle beside sort, and empty slots take no place in the spacing, so the circles sit 8 pt apart.
 - Skip buttons stay enabled; on the last song, next starts the queue from its first song (checked on device with a one-song queue).
 - Debug remote note: `fzr set` writes Frozio's settings suite; `fzr get "/set?k=KEY&v=V&type=bool&std=1"` writes standard defaults. Frozio's settings window (level 1000) isn't covered by `fzr shot`/`tap` yet.
+
+## Build 91: word-by-word lyrics from taurus 2 (`feat/word-by-word-lyrics`, PR #68, 2026-12-15)
+
+The user asked for "everything superior in taurus 2" and picked its Apple Music style lyrics (asked: word-by-word lyrics,
+lyrics taking over the player, haptics, pages fading in at once; only the first was chosen).
+
+- `Source/Redesign/Player/FZRKaraoke.{h,m}` (adapted from taurus's `SGRKaraokeView.m`, GPL-3.0): rows built from the
+  source's own `SGKaraokeLine`s (kept on `FZSyncedLyrics.karaokeLines` by `FZRLyricsFetch`) or, for NaviMus's and the
+  server's line-synced lyrics, `SGKaraokeEstimatedLines`; a break row wherever nothing is sung for 7 s or more.
+- Each word lit by a feathered sweep (one TextKit layout per line, a three-layer mask) where the source times words
+  (Musixmatch richsync, Apple's TTML via BiniLyrics/Unison, NetEase yrc …). Line-timed lyrics light whole lines unless
+  **Simulate word timing** is on (Settings → Lyrics, off). **Word by word** (on) is in Settings → Lyrics and the
+  player's ⋯ → Lyrics.
+- Three dots breathe and fill through a break (taurus's timeline), drawn on the lyrics' own display link, not Core
+  Animation keyframes (the phone has Reduce Motion on, which cut UIKit animations short before). A break row takes room
+  only while it's on.
+- A second voice sings from the other side (unless the style centres lines); backing vocals under the line at 0.62 size;
+  Translation and Pronunciation toggles appear in ⋯ → Lyrics only for songs whose lyrics carry them.
+- Harness: `-FZHarnessDemoSong "title|artist|seconds" -FZHarnessDemoAt <s> -FZHarnessOpenLyrics YES` plays a real song
+  (online sources answer) and opens the lyrics. Checked with Blinding Lights: Musixmatch's 35 word-timed lines sweep,
+  and the intro break shows its dots before "Yeah".
