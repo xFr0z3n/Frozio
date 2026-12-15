@@ -83,31 +83,10 @@ NSString *FZLyricsLanguage(NSArray<NSString *> *texts) {
     return baseLanguage(language);
 }
 
-// The language to translate from: the song's most likely language other than the one asked for. Songs that mix
-// languages (a Spanish song with English verses) are often "mostly English" to the recognizer, which would leave
-// the Spanish untranslated. Lines already in the target come back unchanged and are dropped later.
-static NSString *sourceLanguage(NSArray<NSString *> *texts, NSString *goal) {
-    NSString *joined = [texts componentsJoinedByString:@"\n"];
-    if (joined.length < 8 || !goal) return nil;
-    NLLanguageRecognizer *recognizer = [NLLanguageRecognizer new];
-    [recognizer processString:joined];
-    NSDictionary<NLLanguage, NSNumber *> *guesses = [recognizer languageHypothesesWithMaximum:4];
-    NSString *best = nil;
-    double bestScore = 0;
-    for (NLLanguage language in guesses) {
-        NSString *base = baseLanguage(language);
-        double score = guesses[language].doubleValue;
-        if ([base isEqualToString:goal] || score < 0.08) continue;
-        if (score > bestScore) { best = base; bestScore = score; }
-    }
-    FZLog("translate: guesses %@ → from %@", guesses, best ?: [NSString stringWithFormat:@"(none: already %@)", goal]);
-    return best;
-}
-
 // The offline model, only with both languages on the phone (it never waits for a download). Within 20 s.
-static void translateOffline(NSArray<NSString *> *texts, NSString *target, void (^done)(NSArray<NSString *> *)) {
+static void translateOfflineFrom(NSArray<NSString *> *texts, NSString *source, NSString *target, void (^done)(NSArray<NSString *> *)) {
     Class c = offlineClass();
-    NSString *goal = baseLanguage(target), *source = sourceLanguage(texts, goal);
+    NSString *goal = baseLanguage(target);
     if (!c || !goal) { FZLog("translate: offline translator missing"); done(nil); return; }
     if (!source) {
         NSMutableArray *none = [NSMutableArray array];
@@ -154,15 +133,87 @@ static void translateOffline(NSArray<NSString *> *texts, NSString *target, void 
 }
 
 // Apple's Translate (Swift, FZAppleTranslate in Source/Probe), with both languages downloaded in Apple's Translate.
-static void translateApple(NSArray<NSString *> *texts, NSString *target, void (^done)(NSArray<NSString *> *)) {
+static void translateAppleFrom(NSArray<NSString *> *texts, NSString *source, NSString *target, void (^done)(NSArray<NSString *> *)) {
     Class c = NSClassFromString(@"FZAppleTranslate");
-    NSString *goal = baseLanguage(target), *source = sourceLanguage(texts, goal);
+    NSString *goal = baseLanguage(target);
     SEL sel = NSSelectorFromString(@"translate:source:target:completion:");
     if (!c || !source || !goal || ![c respondsToSelector:sel]) { done(nil); return; }
     void (^answer)(NSArray<NSString *> *) = ^(NSArray<NSString *> *translated) {
         dispatch_async(dispatch_get_main_queue(), ^{ done(translated.count == texts.count ? translated : nil); });
     };
     ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(c, sel, texts, source, goal, answer);
+}
+
+// Each line's own language (a song that mixes Spanish and English: the whole is "English" to the recognizer, so the
+// Spanish would never be translated, device, build 103). A line clearly in the target language is left alone; a line
+// too short to tell goes with the song's most common other language. Lines grouped by language, each group translated
+// from its own, the answers put back in order. "" for lines left as they are.
+typedef void (^FZTranslateFrom)(NSArray<NSString *> *, NSString *, NSString *, void (^)(NSArray<NSString *> *));
+static void translateByLine(NSArray<NSString *> *texts, NSString *target, NSString *who, FZTranslateFrom from, void (^done)(NSArray<NSString *> *)) {
+    NSString *goal = baseLanguage(target);
+    if (!goal) { done(nil); return; }
+    NSMutableArray<NSString *> *languages = [NSMutableArray array];
+    NSCountedSet *others = [NSCountedSet set];
+    for (NSString *text in texts) {
+        NSString *language = @"";
+        if (text.length >= 4 && ![text isEqualToString:@"♪"]) {
+            NLLanguageRecognizer *recognizer = [NLLanguageRecognizer new];
+            [recognizer processString:text];
+            NSDictionary<NLLanguage, NSNumber *> *guesses = [recognizer languageHypothesesWithMaximum:1];
+            NLLanguage top = guesses.allKeys.firstObject;
+            if (top && guesses[top].doubleValue >= 0.6 && text.length >= 12) language = baseLanguage(top) ?: @"";
+            else language = @"?";
+        }
+        [languages addObject:language];
+        if (language.length > 1 && ![language isEqualToString:goal]) [others addObject:language];
+    }
+    NSString *main = nil;
+    NSUInteger best = 0;
+    for (NSString *language in others) if ([others countForObject:language] > best) { best = [others countForObject:language]; main = language; }
+    NSMutableDictionary<NSString *, NSMutableArray<NSNumber *> *> *groups = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < texts.count; i++) {
+        NSString *language = languages[i];
+        if ([language isEqualToString:@"?"]) language = main ?: @"";
+        if (!language.length || [language isEqualToString:goal]) continue;
+        if (!groups[language]) groups[language] = [NSMutableArray array];
+        [groups[language] addObject:@(i)];
+    }
+    FZLog("translate: %@ by line into %@: %@", who, goal, ({
+        NSMutableArray *parts = [NSMutableArray array];
+        for (NSString *language in groups) [parts addObject:[NSString stringWithFormat:@"%@ %lu", language, (unsigned long)groups[language].count]];
+        parts.count ? [parts componentsJoinedByString:@", "] : @"nothing to translate";
+    }));
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    for (NSUInteger i = 0; i < texts.count; i++) [result addObject:@""];
+    if (!groups.count) { done(result); return; }
+    __block NSUInteger pending = groups.count;
+    __block BOOL any = NO;
+    for (NSString *language in groups) {
+        NSArray<NSNumber *> *indexes = groups[language];
+        NSMutableArray<NSString *> *asked = [NSMutableArray array];
+        for (NSNumber *index in indexes) [asked addObject:texts[index.unsignedIntegerValue]];
+        from(asked, language, target, ^(NSArray<NSString *> *translated) {
+            if (translated.count == asked.count) {
+                any = YES;
+                for (NSUInteger k = 0; k < indexes.count; k++) result[indexes[k].unsignedIntegerValue] = translated[k] ?: @"";
+            } else {
+                FZLog("translate: %@ had nothing from %@", who, language);
+            }
+            if (--pending == 0) done(any ? result : nil);
+        });
+    }
+}
+
+static void translateOffline(NSArray<NSString *> *texts, NSString *target, void (^done)(NSArray<NSString *> *)) {
+    translateByLine(texts, target, @"offline", ^(NSArray<NSString *> *t, NSString *source, NSString *goal, void (^d)(NSArray<NSString *> *)) {
+        translateOfflineFrom(t, source, goal, d);
+    }, done);
+}
+
+static void translateApple(NSArray<NSString *> *texts, NSString *target, void (^done)(NSArray<NSString *> *)) {
+    translateByLine(texts, target, @"Apple", ^(NSArray<NSString *> *t, NSString *source, NSString *goal, void (^d)(NSArray<NSString *> *)) {
+        translateAppleFrom(t, source, goal, d);
+    }, done);
 }
 
 void FZTranslateTexts(NSArray<NSString *> *texts, NSString *language, void (^done)(NSArray<NSString *> *)) {
