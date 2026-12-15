@@ -68,6 +68,34 @@ static void catalogue(NSDictionary<NSString *, NSString *> *query, void (^done)(
     }] resume];
 }
 
+// Deezer's public search (only the artist and title are sent): it knows far more of the user's rap catalogue than
+// Apple's public search (device: PUT IT ONG, Cmon, Lying 4 fun by Yeat were "not in the catalogue" at Apple, all found
+// and explicit at Deezer). nil when it has no such song.
+static void deezer(NSString *title, NSString *artist, void (^done)(NSNumber *explicit)) {
+    NSString *plain = [title stringByReplacingOccurrencesOfString:@"\\s*[\\(\\[][^\\)\\]]*[\\)\\]]" withString:@""
+                                                          options:NSRegularExpressionSearch range:NSMakeRange(0, title.length)];
+    NSString *lead = [[artist componentsSeparatedByString:@","] firstObject] ?: artist;
+    NSURLComponents *url = [NSURLComponents componentsWithString:@"https://api.deezer.com/search"];
+    url.queryItems = @[[NSURLQueryItem queryItemWithName:@"q" value:[NSString stringWithFormat:@"%@ %@", lead, plain.length ? plain : title]],
+                       [NSURLQueryItem queryItemWithName:@"limit" value:@"15"]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url.URL];
+    request.timeoutInterval = 10;
+    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSArray *results = [root isKindOfClass:NSDictionary.class] && [root[@"data"] isKindOfClass:NSArray.class] ? root[@"data"] : @[];
+        NSNumber *answer = nil;
+        for (NSDictionary *track in results) {
+            if (![track isKindOfClass:NSDictionary.class] || ![track[@"title"] isKindOfClass:NSString.class]) continue;
+            NSDictionary *who = [track[@"artist"] isKindOfClass:NSDictionary.class] ? track[@"artist"] : nil;
+            if (![key(track[@"title"]) isEqualToString:key(title)] || !sameArtist(who[@"name"], artist)) continue;
+            BOOL e = [track[@"explicit_lyrics"] boolValue] || [track[@"explicit_content_lyrics"] integerValue] == 1;
+            answer = @(answer.boolValue || e);
+            if (e) break;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(answer); });
+    }] resume];
+}
+
 static NSNumber *serverAnswer(NSString *status) {
     if ([status isEqualToString:@"explicit"]) return @YES;
     if ([status isEqualToString:@"clean"]) return @NO;
@@ -91,9 +119,21 @@ void FZRExplicitForSong(NSString *songID, NSString *title, NSString *artist, NSS
             found = YES;
             if (explicitIn(track)) { explicit = YES; break; }
         }
-        if (found) remember(songID, explicit);
-        FZLog("explicit: %@ by %@ → %@", title, artist, found ? (explicit ? @"explicit" : @"clean") : @"not in the catalogue");
-        completion(explicit);
+        if (found && explicit) {
+            remember(songID, YES);
+            FZLog("explicit: %@ by %@ → explicit (Apple)", title, artist);
+            completion(YES);
+            return;
+        }
+        // Apple's search misses much (and lists only some editions): Deezer is asked next.
+        deezer(title, artist, ^(NSNumber *answer) {
+            [asking removeObject:songID];
+            BOOL e = answer.boolValue || explicit;
+            if (answer || found) remember(songID, e);
+            FZLog("explicit: %@ by %@ → %@", title, artist, (answer || found) ? (e ? @"explicit" : @"clean") : @"not in either catalogue");
+            completion(e);
+        });
+        [asking addObject:songID];
     });
 }
 
@@ -128,6 +168,20 @@ void FZRExplicitForSongs(NSArray<NSDictionary *> *songs, NSString *albumTitle, N
         }
         FZLog("explicit: %@ — %lu of %lu songs matched in the catalogue, %lu explicit", albumTitle, (unsigned long)matched,
               (unsigned long)unknown.count, (unsigned long)explicitIDs.count);
-        completion(explicitIDs);
+        completion([explicitIDs copy]);
+        // The songs Apple didn't list (or listed only clean): one by one, Deezer next. Each new E calls back again.
+        for (NSDictionary *song in unknown) {
+            NSString *songID = song[@"id"];
+            if ([explicitIDs containsObject:songID] || FZRExplicitKnown(songID).boolValue) continue;
+            NSString *title = [song[@"title"] isKindOfClass:NSString.class] ? song[@"title"] : nil;
+            NSString *artist = [song[@"artist"] isKindOfClass:NSString.class] ? song[@"artist"] : albumArtist;
+            if (!title.length || !artist.length) continue;
+            [known() removeObjectForKey:songID];   // a NO from the album search alone is asked again
+            FZRExplicitForSong(songID, title, artist, nil, ^(BOOL explicit) {
+                if (!explicit) return;
+                [explicitIDs addObject:songID];
+                completion([explicitIDs copy]);
+            });
+        }
     });
 }

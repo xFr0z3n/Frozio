@@ -8,6 +8,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import "Lyrics/FZLockScreenLyrics.h"
 #import "Lyrics/FZNaviMusLyrics.h"
+#import "Redesign/Player/FZRLyricsFetch.h"
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
 #import "Prefs/FZSettings.h"
@@ -83,11 +84,14 @@ static double elapsedAt(NSDictionary *info, CFAbsoluteTime reportedAt, CFAbsolut
     return [info[MPNowPlayingInfoPropertyElapsedPlaybackTime] doubleValue] + rate * (now - reportedAt);
 }
 
-// nil between lines, in a long break and for a song without saved synced lyrics.
+// nil between lines, in a long break and for a song without synced lyrics.
 static NSString *lineFor(NSDictionary *info, double elapsed) {
     id songID = info[MPNowPlayingInfoPropertyExternalContentIdentifier];
     if (![songID isKindOfClass:NSString.class]) return nil;
-    FZSyncedLyrics *lyrics = FZNaviMusSyncedLyrics(songID);
+    // Whatever the player would show: NaviMus's saved lines, the server's, or the online sources Frozio found (fetched
+    // at every song change, FZRQueueView), or the song's chosen source. NaviMus's saved lines alone left most songs
+    // with the artist.
+    FZSyncedLyrics *lyrics = FZRKnownLyrics(songID);
     if (!lyrics) return nil;
     // OpenSubsonic: a positive offset shows the lyrics sooner.
     NSInteger position = (NSInteger)(elapsed * 1000) + lyrics.offset;

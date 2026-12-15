@@ -26,7 +26,7 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
 @implementation FZRPlayerAnimator
 
 - (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context {
-    return self.presenting ? 0.42 : 0.36;
+    return self.presenting ? 0.5 : 0.4;
 }
 
 - (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
@@ -113,7 +113,13 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
         // Behind the open player the mini player isn't needed; it's back once the player has gone.
         if (presenting && miniShown) mini.alpha = 1;
     }];
-    [animator startAnimation];
+    // Started a frame later: the player's first frame (its field, the cover video, the lyrics) is heavy, and started in
+    // the same commit the whole grow ran while that frame was still being drawn, so it was never seen (the user, builds
+    // 75 and 84, with Snappy off). The first frame now goes out showing the mini bar's shape, and the grow follows.
+    [CATransaction flush];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(dispatch_get_main_queue(), ^{ [animator startAnimation]; });
+    });
 }
 @end
 

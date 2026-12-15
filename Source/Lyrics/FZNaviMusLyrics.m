@@ -120,7 +120,9 @@ FZSyncedLyrics *FZNaviMusSyncedLyrics(NSString *songID) {
         dispatch_async(dispatch_get_main_queue(), ^{
             sFound = copy;
             sScanning = NO;
-            if (!copy[songID]) FZLog("lyrics: none saved by NaviMus for the playing song yet");
+            static NSString *loggedFor;
+            if (!copy[songID] && ![songID isEqualToString:loggedFor]) FZLog("lyrics: none saved by NaviMus for the playing song yet");
+            loggedFor = songID;
         });
     });
     return nil;

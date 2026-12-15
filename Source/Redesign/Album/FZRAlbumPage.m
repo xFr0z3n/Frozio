@@ -480,6 +480,9 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
     NSSet<NSString *> *_songIDs;
     id _nowPlayingObserver;
     BOOL _shuffleOn;
+    NSTimer *_watch;            // edit mode and closed sheets, while the page is on screen
+    BOOL _steppedAside;         // NaviMus's own page is showing (its Edit)
+    BOOL _sheetWasUp;
 }
 
 - (instancetype)initWithAlbumID:(NSString *)albumID naviMusPage:(UIViewController *)naviMusPage {
@@ -593,9 +596,52 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
     [self showPlayback];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [_watch invalidate];
+    __weak typeof(self) weakSelf = self;
+    _watch = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) { [weakSelf watchNaviMus]; }];
+}
+
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [_watch invalidate];
+    _watch = nil;
+    if (_steppedAside) [self stepAside:NO];
     FZRSetNaviMusBarHidden(_naviMusPage, NO, self.transitionCoordinator);
+}
+
+// What NaviMus's ⋯ menu does to its own page has to be seen: Edit (a playlist's reorder and delete) puts NaviMus's list
+// in edit mode under the rebuilt page, where nobody could reach it (the user: "make edit work in playlist"). NaviMus
+// hides its tab bar for that; the rebuilt page then gives way to NaviMus's page and its bar (Done), and comes back,
+// reloaded, when the tab bar does. Anything NaviMus presents (Rename, Add Songs, a song's menu: Remove from Playlist)
+// reloads the page once it closes, so the change shows.
+- (void)watchNaviMus {
+    UIViewController *naviMus = _naviMusPage;
+    if (!naviMus || !self.view.window) return;
+    UITabBar *tabBar = naviMus.tabBarController.tabBar;
+    BOOL tabBarShown = !tabBar || (tabBar.window && !tabBar.hidden && tabBar.alpha > 0.01
+        && CGRectGetMinY([tabBar convertRect:tabBar.bounds toView:nil]) < tabBar.window.bounds.size.height - 1);
+    BOOL editing = !tabBarShown || naviMus.editing;
+    if (editing != _steppedAside) [self stepAside:editing];
+    UIViewController *root = self.view.window.rootViewController;
+    UIViewController *shown = root.presentedViewController;
+    // Frozio's own player isn't NaviMus changing the page.
+    BOOL sheetUp = shown != nil && !shown.isBeingDismissed && ![NSStringFromClass(shown.class) hasPrefix:@"FZRPlayer"];
+    if (_sheetWasUp && !sheetUp && !_steppedAside) {
+        FZLog("redesign album: something NaviMus showed closed; %@ reloaded", self.kind.lowercaseString);
+        [self load];
+    }
+    _sheetWasUp = sheetUp;
+}
+
+- (void)stepAside:(BOOL)aside {
+    _steppedAside = aside;
+    FZLog("redesign album: %@ (edit mode %@)", aside ? @"NaviMus's own page shown" : @"rebuilt page back", aside ? @"on" : @"off");
+    self.view.userInteractionEnabled = !aside;
+    FZRSetNaviMusBarHidden(_naviMusPage, aside ? NO : YES, nil);
+    FZRAnimate(FZRMotionFade, ^{ self.view.alpha = aside ? 0 : 1; }, nil);
+    if (!aside) [self load];
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
@@ -677,7 +723,9 @@ static NSString *string(id value) {
             typeof(self) page = weakSelf;
             if (!page || [ids isEqualToSet:page->_explicitIDs ?: [NSSet set]]) return;
             page->_explicitIDs = ids;
-            [page->_table reloadRowsAtIndexPaths:page->_table.indexPathsForVisibleRows withRowAnimation:UITableViewRowAnimationNone];
+            // The badges of the cells on screen, set in place: reloadRows threw (and killed the app at every launch
+            // that reopened AftërLyfe) when the answer came before the table had taken the album's songs.
+            [page refreshExplicitBadges];
         };
         if (albumTitle) {
             FZRExplicitForSongs(_songs, albumTitle, albumArtist, show);
@@ -900,6 +948,20 @@ static NSString *string(id value) {
     if (!artistID.length) return;
     __weak typeof(self) weakSelf = self;
     FZRNaviMusOpen(@"Artist", artistID, ^(BOOL ok, NSString *why) { [weakSelf report:@"open the artist" ok:ok why:why]; });
+}
+
+- (void)refreshExplicitBadges {
+    BOOL on = FZEnabled(FZRKeyExplicitBadge);
+    for (NSIndexPath *path in _table.indexPathsForVisibleRows) {
+        FZRTrackCell *cell = (FZRTrackCell *)[_table cellForRowAtIndexPath:path];
+        if (![cell isKindOfClass:FZRTrackCell.class] || (NSUInteger)path.row >= _songs.count) continue;
+        NSDictionary *song = _songs[(NSUInteger)path.row];
+        BOOL explicit = [string(song[@"explicitStatus"]) isEqualToString:@"explicit"] || [_explicitIDs containsObject:string(song[@"id"]) ?: @""];
+        if (cell.explicitBadge.hidden == (explicit && on)) {
+            cell.explicitBadge.hidden = !(explicit && on);
+            [cell setNeedsLayout];
+        }
+    }
 }
 
 - (void)goBack {

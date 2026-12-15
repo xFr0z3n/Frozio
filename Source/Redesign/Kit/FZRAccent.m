@@ -6,7 +6,8 @@
 #import <math.h>
 
 NSNotificationName const FZRAccentDidChangeNotification = @"FZRAccentDidChange";
-static const NSInteger kDefaultAccent = 0x37F200;
+static const NSInteger kDefaultAccent = 0x07D2FF;    // Frozio's default (FZSettings registerDefaults), the user's cyan
+static const NSInteger kRedesignGreen = 0x37F200;
 
 static NSInteger FZChosenAccent(void) {
     NSInteger rgb = FZInt(FZAccentKey, kDefaultAccent);
@@ -20,7 +21,8 @@ UIColor *FZRAccentColor(void) {
 
 NSString *FZRAccentLabel(void) {
     NSInteger rgb = FZChosenAccent();
-    if (rgb == kDefaultAccent) return @"Redesign green";
+    if (rgb == kDefaultAccent) return @"Frozio default";
+    if (rgb == kRedesignGreen) return @"Redesign green";
     if (rgb == 0x1ED760) return @"Spotify green";
     return [NSString stringWithFormat:@"#%06lX", (long)rgb];
 }
@@ -50,7 +52,7 @@ static void pickCustomAccent(void);
 // Ready colours first (iOS's colour picker takes no saved colours from an app), then the full picker.
 void FZRPickAccent(void) {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Accent colour" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray<NSArray *> *presets = @[@[@"Spotify green", @0x1ED760], @[@"Redesign green", @(kDefaultAccent)], @[@"White", @0xFFFFFF]];
+    NSArray<NSArray *> *presets = @[@[@"Frozio default", @(kDefaultAccent)], @[@"Spotify green", @0x1ED760], @[@"Redesign green", @(kRedesignGreen)], @[@"White", @0xFFFFFF]];
     for (NSArray *preset in presets) {
         NSInteger rgb = [preset[1] integerValue];
         UIAlertAction *action = [UIAlertAction actionWithTitle:preset[0] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { FZStoreAccent(rgb); }];

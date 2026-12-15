@@ -422,6 +422,7 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     [self restyleAnimated:YES];
     if (current < 0 || self.isDragging || self.isDecelerating || CACurrentMediaTime() - _browsed < kBrowseHold) return;
     [self layoutIfNeeded];
+    if ((NSUInteger)current >= _lines.count) return;   // the lines are being rebuilt for another song
     UIView *holder = _lines[(NSUInteger)current];
     CGFloat lineTop = CGRectGetMinY(holder.frame) + kBlurRoom;
     CGFloat target = MAX(0, MIN(lineTop - self.bounds.size.height * (_style ? _style.anchor : kLyricsAnchor), self.contentSize.height - self.bounds.size.height));
@@ -526,10 +527,15 @@ static UIImage *placeholderCover(void) {
     NSString *cover = note.object;
     NSMutableArray *paths = [NSMutableArray array];
     for (NSIndexPath *path in self.indexPathsForVisibleRows) {
-        NSDictionary *song = _sections[(NSUInteger)path.section][@"songs"][(NSUInteger)path.row];
+        if ((NSUInteger)path.section >= _sections.count) { [self reloadData]; return; }
+        NSArray *songs = _sections[(NSUInteger)path.section][@"songs"];
+        if ((NSUInteger)path.row >= songs.count || (NSInteger)songs.count != [self numberOfRowsInSection:path.section]) { [self reloadData]; return; }
+        NSDictionary *song = songs[(NSUInteger)path.row];
         if ([string(song[@"coverArt"]) isEqualToString:cover]) [paths addObject:path];
     }
-    if (paths.count) [self reloadRowsAtIndexPaths:paths withRowAnimation:UITableViewRowAnimationNone];
+    // reloadRows throws when the table's counts are behind its data; checked above.
+    if (paths.count && (NSInteger)_sections.count == self.numberOfSections) [self reloadRowsAtIndexPaths:paths withRowAnimation:UITableViewRowAnimationNone];
+    else if (paths.count) [self reloadData];
 }
 
 - (void)reload {
@@ -629,11 +635,6 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
 @interface FZRPlayerViewController : UIViewController <UIScrollViewDelegate, UIGestureRecognizerDelegate>
 @end
 
-// The covers folder's videos, to pick one for an album by hand.
-@interface FZRCoverPicker : UITableViewController <UISearchResultsUpdating>
-@property (nonatomic, copy) void (^picked)(NSString *name);
-- (instancetype)initWithNames:(NSArray<NSString *> *)names chosen:(NSString *)chosen album:(NSString *)album;
-@end
 
 @implementation FZRCoverPicker {
     NSArray<NSString *> *_names, *_shown;
@@ -667,7 +668,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
 - (void)updateSearchResultsForSearchController:(UISearchController *)search { [self filter:search.searchBar.text]; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return (NSInteger)_shown.count; }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
-    return _names.count ? @"Kept for this album for good. ⋯ → Artwork → This album → Match automatically again undoes it." : @"No videos in the covers folder.";
+    return _names.count ? @"Kept for this album for good. Match automatically again undoes it." : @"No videos in the covers folder.";
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"name"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"name"];
@@ -709,6 +710,9 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     FZRRoundButton *_lyricsButton, *_queue;
     NSTimer *_timer;
     NSString *_coverSong, *_downloadedSong;
+    NSDictionary *_pending;          // the song a skip goes to, shown at once (NaviMus reports it only once it loads)
+    NSString *_pendingFrom;          // the song playing when it was asked
+    CFTimeInterval _pendingUntil;
     BOOL _lyricsOpen, _queueOpen, _shuffleOn;
     NSInteger _repeatMode;   // 0 off, 1 all, 2 one
 }
@@ -928,20 +932,75 @@ static BOOL externalRoute(void) {
     return type && ![type isEqualToString:AVAudioSessionPortBuiltInSpeaker] && ![type isEqualToString:AVAudioSessionPortBuiltInReceiver];
 }
 
+// The song a skip goes to, from NaviMus's queue, so the player changes the moment the button is tapped (NaviMus sets
+// Now Playing only once the new song has loaded, up to a few seconds on a slow server). Kept until Now Playing
+// names it, or 4 s.
+- (void)expectSong:(NSDictionary *)song {
+    if (![song isKindOfClass:NSDictionary.class] || !string(song[@"id"]) || [string(song[@"id"]) isEqualToString:FZNowPlayingSongID()]) return;
+    _pending = song;
+    _pendingFrom = FZNowPlayingSongID();
+    _pendingUntil = CACurrentMediaTime() + 4;
+    [self refresh];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
+}
+
+- (NSDictionary *)pendingSong {
+    if (!_pending) return nil;
+    NSString *now = FZNowPlayingSongID();
+    // Done when Now Playing names it, when another song came instead, or after 4 s.
+    if (CACurrentMediaTime() > _pendingUntil || [string(_pending[@"id"]) isEqualToString:now] || (now && _pendingFrom && ![now isEqualToString:_pendingFrom])) _pending = nil;
+    return _pending;
+}
+
+static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
+    for (NSString *part in parts) {
+        NSArray *songs = [queue[part] isKindOfClass:NSArray.class] ? queue[part] : nil;
+        if ([songs.firstObject isKindOfClass:NSDictionary.class]) return songs.firstObject;
+    }
+    return nil;
+}
+
 - (void)refresh {
     if (!self.isViewLoaded) return;
     NSDictionary *info = FZNowPlayingInfo();
-    _title.text = string(info[MPMediaItemPropertyTitle]) ?: @"Not playing";
-    _artist.text = string(info[MPMediaItemPropertyArtist]) ?: string(info[MPMediaItemPropertyAlbumArtist]) ?: @"";
-    // spoti.pw's E before the artist: NaviMus's Now Playing doesn't say, so the server's explicitStatus is asked once
-    // per song (getSong) and kept for the session.
-    id explicitFlag = info[@"isExplicit"] ?: info[MPMediaItemPropertyIsExplicit];
+    NSDictionary *pending = [self pendingSong];
+    NSString *songID = pending ? string(pending[@"id"]) : FZNowPlayingSongID();
+    if (pending) {
+        _title.text = string(pending[@"title"]) ?: @"";
+        _artist.text = string(pending[@"artist"]) ?: @"";
+        _contextName.text = string(pending[@"album"]) ?: _contextName.text;
+    } else {
+        _title.text = string(info[MPMediaItemPropertyTitle]) ?: @"Not playing";
+        _artist.text = string(info[MPMediaItemPropertyArtist]) ?: string(info[MPMediaItemPropertyAlbumArtist]) ?: @"";
+        _contextName.text = string(info[MPMediaItemPropertyAlbumTitle]) ?: @"";
+    }
+    // spoti.pw's E before the artist: NaviMus's Now Playing doesn't say, so the server's explicitStatus, else the
+    // public catalogues (FZRExplicit), answer once per song, kept for good.
+    id explicitFlag = pending ? nil : (info[@"isExplicit"] ?: info[MPMediaItemPropertyIsExplicit]);
     BOOL explicit = [explicitFlag respondsToSelector:@selector(boolValue)] && [explicitFlag boolValue];
-    if (!explicit) explicit = [self songIsExplicit:FZNowPlayingSongID()];
+    if (!explicit) explicit = [self songIsExplicit:songID];
+    BOOL badgeWasHidden = _explicitBadge.hidden;
     _explicitBadge.hidden = !explicit || !FZEnabled(FZRKeyExplicitBadge);
-    _contextName.text = string(info[MPMediaItemPropertyAlbumTitle]) ?: @"";
+    if (badgeWasHidden != _explicitBadge.hidden) [self.view setNeedsLayout];
     _contextName.hidden = !FZEnabled(FZRKeyPlayerContext);
     [self applyBackground];
+
+    if (pending) {
+        // The new song's cover from NaviMus's own cache, at once; the rest follows when NaviMus reports the song.
+        NSString *coverID = string(pending[@"coverArt"]);
+        UIImage *image = coverID ? FZRNaviMusCachedCover(coverID) : nil;
+        if (image && ![songID isEqualToString:_coverSong]) {
+            [UIView transitionWithView:_cover duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
+                            animations:^{ self->_cover.image = image; } completion:nil];
+            [_field setArtwork:image identity:songID animated:YES];
+            [_fluid setImage:image animated:YES];
+            _coverSong = songID;
+        }
+        [self updateSkipButtons];
+        [self.view setNeedsLayout];
+        return;
+    }
 
     NSString *song = FZNowPlayingSongID() ?: _title.text;
     // The check after a download stays with that song.
@@ -961,6 +1020,7 @@ static BOOL externalRoute(void) {
         }
         if (image) {
             BOOL animated = _cover.image != nil && self.view.window != nil;
+            _coverSong = nil;   // a cover shown ahead from the cache is replaced by Now Playing's
             if (animated) {
                 [UIView transitionWithView:_cover duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
                                 animations:^{ self->_cover.image = image; } completion:nil];
@@ -1041,36 +1101,33 @@ static BOOL externalRoute(void) {
     if ([asked containsObject:songID]) return NO;
     [asked addObject:songID];
     NSDictionary *info = FZNowPlayingInfo();
-    NSString *title = string(info[MPMediaItemPropertyTitle]), *artist = string(info[MPMediaItemPropertyArtist]);
+    BOOL playing = [songID isEqualToString:FZNowPlayingSongID()];
+    NSString *title = playing ? string(info[MPMediaItemPropertyTitle]) : string(_pending[@"title"]);
+    NSString *artist = playing ? string(info[MPMediaItemPropertyArtist]) : string(_pending[@"artist"]);
     __weak typeof(self) weakSelf = self;
-    void (^decide)(NSString *) = ^(NSString *serverStatus) {
-        FZRExplicitForSong(songID, title, artist, serverStatus, ^(BOOL explicit) {
-            if (explicit && [songID isEqualToString:FZNowPlayingSongID()]) [weakSelf refresh];
+    void (^decide)(NSString *, NSString *, NSString *) = ^(NSString *serverStatus, NSString *t, NSString *a) {
+        FZRExplicitForSong(songID, t ?: title, a ?: artist, serverStatus, ^(BOOL explicit) {
+            typeof(self) strongSelf = weakSelf;
+            if (explicit && strongSelf && ([songID isEqualToString:FZNowPlayingSongID()] || [songID isEqualToString:string(strongSelf->_pending[@"id"])])) [strongSelf refresh];
         });
     };
-    // The server's own answer first (NaviMus's Now Playing doesn't carry it), else Apple's catalogue.
-    if (!FZServerReady()) { decide(nil); return NO; }
+    // The server's own answer first (NaviMus's Now Playing doesn't carry it), else the public catalogues.
+    if (!FZServerReady()) { decide(nil, nil, nil); return NO; }
     FZServerGet(@"getSong", @{@"id": songID}, ^(NSDictionary *response, NSError *error) {
         NSDictionary *song = [response[@"song"] isKindOfClass:NSDictionary.class] ? response[@"song"] : nil;
-        decide(string(song[@"explicitStatus"]));
+        decide(string(song[@"explicitStatus"]), string(song[@"title"]), string(song[@"artist"]));
     });
     return NO;
 }
 
-// As spoti.pw and taurus show them: previous greyed on the queue's first song, next on its last (unless repeating).
+// Both skips always work, as in NaviMus's own player: next on the last song goes on to the first of what was started
+// (NaviMus wraps), previous on the first song starts it again. Greying them by position (build 76) was wrong too often
+// (both grey after a relaunch or from Search) and blocked what NaviMus itself allows.
 - (void)updateSkipButtons {
-    NSDictionary *queue = FZRNaviMusQueue();
-    BOOL known = queue[@"current"] != nil;
-    // Previous: greyed on the first song of what was started (NaviMus's history keeps older plays, so it can't say).
-    // Next: greyed on its last song, when nothing added or left of it follows (autoplay may still go on: tappable).
-    NSUInteger ahead = 0, autoplay = [queue[@"autoplay"] isKindOfClass:NSArray.class] ? [queue[@"autoplay"] count] : 0;
-    for (NSString *part in @[@"next", @"context"]) ahead += [queue[part] isKindOfClass:NSArray.class] ? [queue[part] count] : 0;
-    BOOL repeating = _repeatMode != 0;
-    BOOL canBack = !known || repeating || FZRNaviMusQueuePosition() > 0, nextLit = !known || repeating || ahead > 0;
-    _previous.enabled = canBack;
-    _next.enabled = nextLit || autoplay > 0;
-    _previous.alpha = canBack ? 1 : 0.35;
-    _next.alpha = nextLit ? 1 : 0.35;
+    _previous.enabled = YES;
+    _next.enabled = YES;
+    _previous.alpha = 1;
+    _next.alpha = 1;
 }
 
 - (void)tick {
@@ -1200,12 +1257,21 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
     if (!done) FZLogError("player: NaviMus has no play/pause handler");
 }
 
-- (void)next { if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand)) FZLogError("player: no next-track handler"); }
+- (void)next {
+    NSDictionary *queue = _repeatMode == 2 ? nil : FZRNaviMusQueue();
+    NSDictionary *coming = firstIn(queue, @[@"next", @"context", @"autoplay"]);
+    if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand)) { FZLogError("player: no next-track handler"); return; }
+    [self expectSong:coming];
+}
 
-// NaviMus's own previous-track handler, as the lock screen's button.
+// NaviMus's own previous-track handler, as the lock screen's button: back a song in the first 3 s, else the start.
 - (void)previous {
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
-    if (!FZRemoteSend(center.previousTrackCommand)) FZLogError("player: no previous-track handler");
+    NSDictionary *queue = FZNowPlayingElapsed() < 3 && _repeatMode != 2 ? FZRNaviMusQueue() : nil;
+    NSArray *history = [queue[@"history"] isKindOfClass:NSArray.class] ? queue[@"history"] : nil;
+    NSDictionary *coming = FZRNaviMusQueuePosition() > 0 && [history.lastObject isKindOfClass:NSDictionary.class] ? history.lastObject : nil;
+    if (!FZRemoteSend(center.previousTrackCommand)) { FZLogError("player: no previous-track handler"); return; }
+    [self expectSong:coming];
 }
 
 - (void)toggleShuffle {
@@ -1513,7 +1579,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
                                                     handler:^(UIAction *a) { FZRSetAnimatedCoverChosenFile(album, nil); }]];
         }
         UIMenu *albumMenu = [UIMenu menuWithTitle:@"This album" image:[UIImage systemImageNamed:@"square.stack"] identifier:nil options:0 children:albumItems];
-        albumMenu.subtitle = albumMode == FZRAnimatedCoverDefault ? album : [NSString stringWithFormat:@"%@ · %@", titles[(NSUInteger)albumMode], album];
+        albumMenu.subtitle = albumMode == FZRAnimatedCoverDefault || (NSUInteger)albumMode >= titles.count ? album : [NSString stringWithFormat:@"%@ · %@", titles[(NSUInteger)albumMode], album];
         [items addObject:[UIMenu menuWithTitle:@"Animated cover" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[albumMenu]]];
     }
     FZRVisualizerStyle style = (FZRVisualizerStyle)FZInt(FZRKeyVisualizerStyle, FZRVisualizerShuffle);
@@ -1530,7 +1596,9 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
     [styles removeLastObject];
     [items addObject:[UIMenu menuWithTitle:@"Visualizer" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:styles]];
     UIMenu *menu = [UIMenu menuWithTitle:@"Artwork" image:[UIImage systemImageNamed:@"dot.circle.viewfinder"] identifier:nil options:0 children:items];
-    menu.subtitle = mode == FZRArtworkVisualizer ? styleNames[(NSUInteger)style] : names[(NSUInteger)mode];
+    // Both read from settings (an import, an older build): never past the lists.
+    if (mode == FZRArtworkVisualizer) menu.subtitle = (NSUInteger)style < styleNames.count ? styleNames[(NSUInteger)style] : nil;
+    else menu.subtitle = (NSUInteger)mode < names.count ? names[(NSUInteger)mode] : nil;
     return menu;
 }
 

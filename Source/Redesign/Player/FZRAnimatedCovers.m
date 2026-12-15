@@ -8,6 +8,7 @@
 #import "Prefs/FZSettings.h"
 #import "Core/FZLog.h"
 #import "Core/FZRemote.h"
+#import "Redesign/Data/FZServer.h"
 #import <MediaPlayer/MediaPlayer.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -395,7 +396,7 @@ static NSString *const kReadyKey = @"fz.animatedCovers.ready";
 
 static NSURL *persistedReady(NSString *key) {
     NSString *name = [[FZSettings defaults] dictionaryForKey:kReadyKey][key];
-    if (![name isKindOfClass:NSString.class]) return nil;
+    if (![name isKindOfClass:NSString.class] || !name.length) return nil;
     NSURL *file = [cacheFolder() URLByAppendingPathComponent:name];
     return [NSFileManager.defaultManager fileExistsAtPath:file.path] ? file : nil;
 }
@@ -406,7 +407,27 @@ static void persistReady(NSString *key, NSURL *file) {
     [[FZSettings defaults] setObject:all forKey:kReadyKey];
 }
 
+// The same video by the album's title alone: the player asks with the song's artist ("Yeat, Lil Uzi Vert"), the album
+// page and Download all with the album's ("Yeat"), and each asked the folder again for a video already on the phone.
+// Two albums with one title and different videos share no entry (an empty one marks that).
+static NSString *titleKey(NSString *album) { return [@"|" stringByAppendingString:albumKey(album ?: @"")]; }
+
+static void persistReadyForTitle(NSString *album, NSURL *file) {
+    if (!album.length || !file) return;
+    NSString *k = titleKey(album);
+    NSString *had = [[FZSettings defaults] dictionaryForKey:kReadyKey][k];
+    if ([had isKindOfClass:NSString.class] && had.length && ![had isEqualToString:file.lastPathComponent]) {
+        NSMutableDictionary *all = [[[FZSettings defaults] dictionaryForKey:kReadyKey] mutableCopy];
+        all[k] = @"";
+        [[FZSettings defaults] setObject:all forKey:kReadyKey];
+        return;
+    }
+    if ([had isKindOfClass:NSString.class] && !had.length) return;
+    persistReady(k, file);
+}
+
 static void forgetReadyForAlbum(NSString *album) {
+    persistReady(titleKey(album), nil);
     NSString *suffix = [@"|" stringByAppendingString:album ?: @""];
     for (NSString *key in sReady.allKeys) if ([key hasSuffix:suffix]) [sReady removeObjectForKey:key];
     for (NSString *key in [[FZSettings defaults] dictionaryForKey:kReadyKey].allKeys) if ([key hasSuffix:suffix]) persistReady(key, nil);
@@ -416,7 +437,7 @@ static void forgetReadyForAlbum(NSString *album) {
 void FZRAnimatedCoverFor(NSString *artist, NSString *album, void (^completion)(NSURL *file)) {
     if (!FZRAnimatedCoversConfigured() || !album.length || FZRAnimatedCoverOff(album)) { completion(nil); return; }
     NSString *key = [NSString stringWithFormat:@"%@|%@", artist ?: @"", album];
-    NSURL *known = sReady[key] ?: persistedReady(key);
+    NSURL *known = sReady[key] ?: persistedReady(key) ?: persistedReady(titleKey(album));
     if (known && [NSFileManager.defaultManager fileExistsAtPath:known.path]) {
         if (!sReady) sReady = [NSMutableDictionary dictionary];
         sReady[key] = known;
@@ -429,7 +450,12 @@ void FZRAnimatedCoverFor(NSString *artist, NSString *album, void (^completion)(N
             NSURL *remote = name ? files[name] : nil;
             if (!remote) { completion(nil); return; }
             fetchAndPrepare(remote, name, ^(NSURL *file) {
-                if (file) { if (!sReady) sReady = [NSMutableDictionary dictionary]; sReady[key] = file; persistReady(key, file); }
+                if (file) {
+                    if (!sReady) sReady = [NSMutableDictionary dictionary];
+                    sReady[key] = file;
+                    persistReady(key, file);
+                    persistReadyForTitle(album, file);
+                }
                 completion(file);
             });
         };
@@ -744,6 +770,375 @@ static void askForFolder(void) {
     [FZTopController() presentViewController:alert animated:YES completion:nil];
 }
 
+#pragma mark - every album at once
+
+NSNotificationName const FZRAnimatedCoversProgressNotification = @"FZRAnimatedCoversProgressNotification";
+static NSString *const kAppliedKey = @"fz.animatedCovers.applied";   // [{album, artist, id, coverArt, file}], the last look
+static NSString *const kFullScreenKey = @"fz.redesign.player.animatedFullScreen";   // FZRPlayer.m's
+
+static BOOL sWorking;
+static NSUInteger sDone, sTotal, sFailed;
+static NSString *sStage;   // what the progress row says
+
+static void progressed(void) {
+    [NSNotificationCenter.defaultCenter postNotificationName:FZRAnimatedCoversProgressNotification object:nil];
+}
+
+// Every album of the library from the server (getAlbumList2, alphabetical, 500 a page).
+static void libraryAlbums(NSMutableArray *found, NSInteger offset, void (^done)(NSArray<NSDictionary *> *albums)) {
+    if (!FZServerReady()) { done(found); return; }
+    FZServerGet(@"getAlbumList2", @{@"type": @"alphabeticalByName", @"size": @"500", @"offset": @(offset).stringValue},
+                ^(NSDictionary *response, NSError *error) {
+        NSArray *page = response[@"albumList2"][@"album"];
+        if (![page isKindOfClass:NSArray.class]) { done(found); return; }
+        for (NSDictionary *album in page) if ([album isKindOfClass:NSDictionary.class] && [album[@"name"] isKindOfClass:NSString.class]) [found addObject:album];
+        if (page.count < 500 || offset > 20000) done(found);
+        else libraryAlbums(found, offset + 500, done);
+    });
+}
+
+static NSString *text(id value) { return [value isKindOfClass:NSString.class] ? value : nil; }
+
+// Which video each album gets: its own choice, else the automatic match. Off the main thread for the matching.
+static void matchLibrary(void (^done)(NSArray<NSDictionary *> *applied, NSDictionary<NSString *, NSURL *> *files)) {
+    listFolder(YES, ^(NSDictionary<NSString *, NSURL *> *files) {
+        if (!files) { done(nil, nil); return; }
+        libraryAlbums([NSMutableArray array], 0, ^(NSArray<NSDictionary *> *albums) {
+            NSArray *names = files.allKeys;
+            NSMutableArray *choices = [NSMutableArray array];   // read on the main thread, used off it
+            for (NSDictionary *album in albums) [choices addObject:FZRAnimatedCoverChosenFile(album[@"name"]) ?: @""];
+            dispatch_async(workQueue(), ^{
+                NSMutableArray *applied = [NSMutableArray array];
+                [albums enumerateObjectsUsingBlock:^(NSDictionary *album, NSUInteger i, BOOL *stop) {
+                    NSString *name = text(album[@"name"]), *artist = text(album[@"artist"]) ?: text(album[@"displayArtist"]) ?: @"";
+                    NSString *chosen = choices[i];
+                    NSString *file = chosen.length && files[chosen] ? chosen : FZRAnimatedCoverMatch(names, artist, name);
+                    if (!file) return;
+                    [applied addObject:@{@"album": name, @"artist": artist, @"id": text(album[@"id"]) ?: @"",
+                                         @"coverArt": text(album[@"coverArt"]) ?: @"", @"file": file}];
+                }];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[FZSettings defaults] setObject:applied forKey:kAppliedKey];
+                    FZLog("animated covers: %lu of %lu albums have a video (%lu in the folder)", (unsigned long)applied.count,
+                          (unsigned long)albums.count, (unsigned long)files.count);
+                    done(applied, files);
+                });
+            });
+        });
+    });
+}
+
+void FZRAnimatedCoversDownloadAll(void (^completion)(NSUInteger ready, NSUInteger failed)) {
+    if (sWorking || !FZRAnimatedCoversConfigured()) { if (completion) completion(0, 0); return; }
+    sWorking = YES;
+    sDone = sTotal = sFailed = 0;
+    sStage = @"Looking at the folder and the library…";
+    progressed();
+    matchLibrary(^(NSArray<NSDictionary *> *applied, NSDictionary<NSString *, NSURL *> *files) {
+        if (!files) {
+            sWorking = NO;
+            sStage = @"The folder couldn't be read";
+            progressed();
+            if (completion) completion(0, 0);
+            return;
+        }
+        // The albums' videos first, then the rest of the folder (any of them can be chosen for an album later).
+        NSMutableArray<NSString *> *order = [NSMutableArray array];
+        for (NSDictionary *entry in applied) if (![order containsObject:entry[@"file"]]) [order addObject:entry[@"file"]];
+        for (NSString *name in [files.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) if (![order containsObject:name]) [order addObject:name];
+        sTotal = order.count;
+        sStage = nil;
+        progressed();
+        NSMutableDictionary<NSString *, NSURL *> *readyFiles = [NSMutableDictionary dictionary];
+        __block NSUInteger next = 0, running = 0;
+        __block void (^pump)(void);
+        void (^finish)(void) = ^{
+            // Each album knows its prepared file now: it shows at once, with no listing or download, from the next launch.
+            for (NSDictionary *entry in applied) {
+                NSURL *file = readyFiles[entry[@"file"]];
+                if (!file || FZRAnimatedCoverOff(entry[@"album"])) continue;
+                persistReady([NSString stringWithFormat:@"%@|%@", entry[@"artist"], entry[@"album"]], file);
+                persistReadyForTitle(entry[@"album"], file);
+            }
+            sWorking = NO;
+            FZLog("animated covers: download all → %lu ready, %lu failed", (unsigned long)(sDone - sFailed), (unsigned long)sFailed);
+            progressed();
+            pump = nil;
+            if (completion) completion(sDone - sFailed, sFailed);
+        };
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-retain-cycles"
+        // pump refers to itself until the last file is done (finish sets it to nil, which ends the cycle).
+        pump = ^{
+            // Two downloads at a time; preparing runs one at a time on the work queue anyway.
+            while (running < 2 && next < order.count) {
+                NSString *name = order[next++];
+                running++;
+                fetchAndPrepare(files[name], name, ^(NSURL *file) {
+                    running--;
+                    sDone++;
+                    if (file) readyFiles[name] = file; else sFailed++;
+                    progressed();
+                    if (pump) pump();
+                });
+            }
+            if (running == 0 && next >= order.count && pump) finish();
+        };
+#pragma clang diagnostic pop
+        pump();
+    });
+}
+
+static NSString *progressText(void) {
+    if (sStage) return sStage;
+    if (sWorking) return [NSString stringWithFormat:@"%lu of %lu", (unsigned long)sDone, (unsigned long)sTotal];
+    if (sTotal) return sFailed ? [NSString stringWithFormat:@"Done, %lu failed", (unsigned long)sFailed] : @"All ready";
+    return @"";
+}
+
+#pragma mark - albums and their videos
+
+static NSString *modeName(FZRAnimatedCoverMode mode) {
+    switch (mode) {
+        case FZRAnimatedCoverFull: return @"Full screen";
+        case FZRAnimatedCoverWindow: return @"In the cover window";
+        case FZRAnimatedCoverStill: return @"Still cover";
+        default: return [[FZSettings defaults] boolForKey:kFullScreenKey] ? @"Full screen (default)" : @"In the cover window (default)";
+    }
+}
+
+static UIImage *posterFor(NSDictionary<NSString *, NSURL *> *files, NSString *name) {
+    NSURL *remote = files[name];
+    NSURL *poster = remote ? posterFileFor(readyFileFor(remote)) : nil;
+    return poster ? [UIImage imageWithContentsOfFile:poster.path] : nil;
+}
+
+@implementation FZRAnimatedCoversPage {
+    NSArray<NSDictionary *> *_applied, *_shown;
+    NSDictionary<NSString *, NSURL *> *_files;
+    NSCache<NSString *, UIImage *> *_posters;
+    BOOL _loading, _changed;
+}
+
+- (instancetype)init {
+    if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
+    self.title = @"Albums and their videos";
+    _posters = [NSCache new];
+    _applied = [[FZSettings defaults] arrayForKey:kAppliedKey] ?: @[];
+    _shown = _applied;
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.tableView.rowHeight = 64;
+    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
+    search.searchResultsUpdater = self;
+    search.obscuresBackgroundDuringPresentation = NO;
+    search.searchBar.placeholder = @"Album, artist or video";
+    self.navigationItem.searchController = search;
+    self.navigationItem.hidesSearchBarWhenScrolling = NO;
+    // ✓: everything downloaded and prepared now, then Frozio closes so the next launch starts with all of it in place.
+    UIBarButtonItem *apply = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"checkmark"] style:UIBarButtonItemStyleDone
+                                                             target:self action:@selector(apply)];
+    apply.accessibilityLabel = @"Apply";
+    self.navigationItem.rightBarButtonItem = apply;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(progressChanged) name:FZRAnimatedCoversProgressNotification object:nil];
+    [self reloadFromServer];
+}
+
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+
+- (void)progressChanged {
+    if (!self.isViewLoaded) return;
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)reloadFromServer {
+    if (_loading) return;
+    _loading = YES;
+    __weak typeof(self) weakSelf = self;
+    matchLibrary(^(NSArray<NSDictionary *> *applied, NSDictionary<NSString *, NSURL *> *files) {
+        typeof(self) page = weakSelf;
+        if (!page) return;
+        page->_loading = NO;
+        if (files) { page->_applied = applied; page->_files = files; }
+        [page filter:page.navigationItem.searchController.searchBar.text];
+    });
+    [self.tableView reloadData];
+}
+
+- (void)filter:(NSString *)needle {
+    needle = [needle stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    _shown = needle.length ? [_applied filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:
+        @"album CONTAINS[cd] %@ OR artist CONTAINS[cd] %@ OR file CONTAINS[cd] %@", needle, needle, needle]] : _applied;
+    [self.tableView reloadData];
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController *)search { [self filter:search.searchBar.text]; }
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 2; }
+
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? 2 : (NSInteger)_shown.count;
+}
+
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? nil : (_loading && !_shown.count ? @"Looking at the library…" : [NSString stringWithFormat:@"%lu albums with a video", (unsigned long)_shown.count]);
+}
+
+- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
+    if (section == 0) return @"✓ downloads and prepares every video now, then closes Frozio: open it again and every animated cover plays at once.";
+    return @"Tap an album to pick another video, match it automatically again, or choose how it shows.";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"row"];
+    cell.imageView.image = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    cell.textLabel.numberOfLines = 1;
+    if (path.section == 0) {
+        if (path.row == 0) {
+            cell.textLabel.text = @"Show videos";
+            cell.detailTextLabel.text = [[FZSettings defaults] boolForKey:kFullScreenKey] ? @"Full screen behind the player" : @"In the cover window";
+            cell.imageView.image = [UIImage systemImageNamed:@"rectangle.expand.vertical"];
+        } else {
+            cell.textLabel.text = sWorking ? @"Downloading…" : @"Download every video now";
+            NSString *progress = progressText();
+            cell.detailTextLabel.text = progress.length ? progress : @"So no album waits for its video";
+            cell.imageView.image = [UIImage systemImageNamed:@"arrow.down.circle"];
+        }
+        return cell;
+    }
+    NSDictionary *entry = _shown[(NSUInteger)path.row];
+    NSString *album = entry[@"album"];
+    FZRAnimatedCoverMode mode = FZRAnimatedCoverModeFor(album);
+    BOOL chosen = FZRAnimatedCoverChosenFile(album) != nil;
+    cell.textLabel.text = [NSString stringWithFormat:@"%@ — %@", album, entry[@"artist"]];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@ · %@", chosen ? @"Chosen: " : @"", [entry[@"file"] stringByDeletingPathExtension], modeName(mode)];
+    UIImage *poster = [_posters objectForKey:entry[@"file"]];
+    if (!poster) {
+        poster = posterFor(_files, entry[@"file"]);
+        if (poster) [_posters setObject:poster forKey:entry[@"file"]];
+    }
+    if (poster) {
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(48, 48)];
+        cell.imageView.image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 48, 48) cornerRadius:6] addClip];
+            [poster drawInRect:CGRectMake(0, 0, 48, 48)];
+        }];
+    } else {
+        cell.imageView.image = [UIImage systemImageNamed:@"play.rectangle"];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:YES];
+    UITableViewCell *cell = [table cellForRowAtIndexPath:path];
+    if (path.section == 0) {
+        if (path.row == 0) {
+            [[FZSettings defaults] setBool:![[FZSettings defaults] boolForKey:kFullScreenKey] forKey:kFullScreenKey];
+            [NSNotificationCenter.defaultCenter postNotificationName:FZRAnimatedCoversDidChangeNotification object:nil];
+            _changed = YES;
+            [table reloadData];
+        } else if (!sWorking) {
+            __weak typeof(self) weakSelf = self;
+            FZRAnimatedCoversDownloadAll(^(NSUInteger ready, NSUInteger failed) { [weakSelf.tableView reloadData]; });
+        }
+        return;
+    }
+    NSDictionary *entry = _shown[(NSUInteger)path.row];
+    NSString *album = entry[@"album"];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:album message:[entry[@"file"] stringByDeletingPathExtension]
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Choose Another Video…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf chooseFor:entry];
+    }]];
+    if (FZRAnimatedCoverChosenFile(album)) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Match Automatically Again" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            FZRSetAnimatedCoverChosenFile(album, nil);
+            [weakSelf changedEntry];
+        }]];
+    }
+    FZRAnimatedCoverMode current = FZRAnimatedCoverModeFor(album);
+    for (NSNumber *m in @[@(FZRAnimatedCoverDefault), @(FZRAnimatedCoverFull), @(FZRAnimatedCoverWindow), @(FZRAnimatedCoverStill)]) {
+        FZRAnimatedCoverMode mode = (FZRAnimatedCoverMode)m.integerValue;
+        NSString *title = mode == FZRAnimatedCoverDefault ? @"As Settings Say" : modeName(mode);
+        if (mode == current) title = [@"✓ " stringByAppendingString:title];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            FZRSetAnimatedCoverMode(album, mode);
+            [weakSelf changedEntry];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = cell ?: table;
+    sheet.popoverPresentationController.sourceRect = (cell ?: table).bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)changedEntry {
+    _changed = YES;
+    [self reloadFromServer];
+}
+
+- (void)chooseFor:(NSDictionary *)entry {
+    NSString *album = entry[@"album"];
+    NSArray *names = [_files.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)] ?: @[];
+    FZRCoverPicker *picker = [[FZRCoverPicker alloc] initWithNames:names chosen:FZRAnimatedCoverChosenFile(album) ?: entry[@"file"] album:album];
+    __weak typeof(self) weakSelf = self;
+    picker.picked = ^(NSString *name) {
+        FZRSetAnimatedCoverChosenFile(album, name);
+        // The new video ready at once, for the album page and the player.
+        FZRAnimatedCoverPrefetch(entry[@"artist"], album);
+        [weakSelf changedEntry];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:picker];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+// ✓: as if every album had been opened once: each video downloaded, prepared and tied to its album, then Frozio closes
+// so the next launch starts clean with all of it (the user: "like it would be before I deleted the app").
+- (void)apply {
+    UIAlertController *wait = [UIAlertController alertControllerWithTitle:@"Getting every video ready" message:@"…" preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:wait animated:YES completion:nil];
+    id observer = [NSNotificationCenter.defaultCenter addObserverForName:FZRAnimatedCoversProgressNotification object:nil queue:NSOperationQueue.mainQueue
+                                                              usingBlock:^(NSNotification *note) { wait.message = progressText(); }];
+    void (^done)(NSUInteger, NSUInteger) = ^(NSUInteger ready, NSUInteger failed) {
+        [NSNotificationCenter.defaultCenter removeObserver:observer];
+        [wait dismissViewControllerAnimated:YES completion:^{
+            NSString *message = [NSString stringWithFormat:@"%lu videos ready%@. Frozio closes now; open it again and every animated cover plays at once.",
+                                 (unsigned long)ready, failed ? [NSString stringWithFormat:@", %lu failed", (unsigned long)failed] : @""];
+            UIAlertController *close = [UIAlertController alertControllerWithTitle:@"Ready" message:message preferredStyle:UIAlertControllerStyleAlert];
+            [close addAction:[UIAlertAction actionWithTitle:@"Close Frozio" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                FZLog("animated covers: applied; closing for a fresh start");
+                [[FZSettings defaults] synchronize];
+                [NSUserDefaults.standardUserDefaults synchronize];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ exit(0); });
+            }]];
+            [close addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+            [self presentViewController:close animated:YES completion:nil];
+        }];
+    };
+    if (sWorking) {
+        // Already running from the row: wait for it.
+        __block id finished;
+        finished = [NSNotificationCenter.defaultCenter addObserverForName:FZRAnimatedCoversProgressNotification object:nil queue:NSOperationQueue.mainQueue
+                                                               usingBlock:^(NSNotification *note) {
+            if (sWorking) return;
+            [NSNotificationCenter.defaultCenter removeObserver:finished];
+            done(sDone - sFailed, sFailed);
+        }];
+        return;
+    }
+    FZRAnimatedCoversDownloadAll(done);
+}
+@end
+
 FZModSection *FZRAnimatedCoversSection(void) {
     FZModRow *folder = FZWithSymbol(FZStatActionRow(@"Covers folder", @"WebDAV or web server, \"Artist - Album.mp4\"", ^NSString *{
         NSString *address = folderAddress();
@@ -765,7 +1160,17 @@ FZModSection *FZRAnimatedCoversSection(void) {
         [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
         [FZTopController() presentViewController:alert animated:YES completion:nil];
     }), @"photo");
+    FZModRow *downloadAll = FZWithSymbol(FZStatActionRow(@"Download every video", @"Each album's video downloaded and prepared now, so none waits", ^NSString *{
+        if (!FZRAnimatedCoversConfigured()) return @"–";
+        return progressText();
+    }, ^{ FZRAnimatedCoversDownloadAll(nil); }), @"arrow.down.circle");
+    downloadAll.refreshOn = FZRAnimatedCoversProgressNotification;
+    downloadAll.progress = ^double{ return sWorking && sTotal ? (double)sDone / sTotal : -1; };
+    downloadAll.visible = ^BOOL{ return FZRAnimatedCoversConfigured(); };
+    FZModRow *albums = FZWithSymbol(FZPageRow(@"Albums and their videos", ^UIViewController *{ return [FZRAnimatedCoversPage new]; }), @"rectangle.stack");
+    albums.subtitle = @"Which video each album plays, how it shows; ✓ applies everything";
+    albums.visible = ^BOOL{ return FZRAnimatedCoversConfigured(); };
     if (FZRAnimatedCoversConfigured() && !sList) listFolder(NO, ^(NSDictionary *files) {});
-    return FZNotedSection(@"Animated covers", @[folder, found, kept],
+    return FZNotedSection(@"Animated covers", @[folder, found, downloadAll, albums, kept],
                           @"An album's video is shown in place of its cover wherever one matches, in the player and on the album page. Videos are downloaded once and kept in the caches.");
 }

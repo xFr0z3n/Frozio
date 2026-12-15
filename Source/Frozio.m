@@ -32,6 +32,19 @@ __attribute__((constructor)) static void FrozioInit(void) {
         if (!FZVersionGatePassed()) return; // unknown NaviMus build: stay completely inert
         [FZSettings registerDefaults];
         FZApplyFreshStart();   // before NaviMus reads its last tab and pages
+        // Crash-loop guard: a launch that ends within 8 s twice running (build 84: AftërLyfe's page threw at every
+        // start, and the user could only delete the app) starts the next one without the rebuilt pages, so the app
+        // always opens. Normal again once a launch lasts.
+        NSUserDefaults *settings = [FZSettings defaults];
+        NSInteger earlyEnds = [settings boolForKey:@"fz.safety.launching"] ? [settings integerForKey:@"fz.safety.earlyEnds"] + 1 : 0;
+        BOOL safeLaunch = earlyEnds >= 2;
+        [settings setInteger:safeLaunch ? 0 : earlyEnds forKey:@"fz.safety.earlyEnds"];
+        [settings setBool:YES forKey:@"fz.safety.launching"];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [settings setBool:NO forKey:@"fz.safety.launching"];
+            [settings setInteger:0 forKey:@"fz.safety.earlyEnds"];
+        });
+        if (safeLaunch) FZLogError("safety: the last launches ended early; this one starts without the rebuilt pages");
         // Runs before NaviMus's main(): SwiftData builds its ModelContainer later, after login.
         if ([[FZSettings defaults] boolForKey:FZSettingsKeyCloudKitGuard]) FZInstallCloudKitGuard();
         // Before NaviMus reads its settings.json: apply (or undo) the accent as NaviMus's own tint.
@@ -44,7 +57,7 @@ __attribute__((constructor)) static void FrozioInit(void) {
         FZRInstallAppLook();
         if (FZRRedesignActive()) {
             FZInstallServer();     // NaviMus's server and login, from its own requests
-            FZRInstallPages();     // rebuilt pages laid over NaviMus's
+            if (!safeLaunch) FZRInstallPages();     // rebuilt pages laid over NaviMus's
             FZRInstallPlayer();    // the rebuilt mini player and player over NaviMus's
             FZRInstallTabReset();  // a tab tap opens its first page; a stray NaviMus player is closed
             FZRInstallLightAccentText();   // NaviMus's selected chips stay readable on a white accent

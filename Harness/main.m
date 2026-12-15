@@ -185,6 +185,11 @@ static void startLyricsDemo(void) {
     if (probe.count == 4) {
         NSDictionary *info = @{MPMediaItemPropertyTitle: probe[0], MPMediaItemPropertyArtist: probe[1],
                                MPMediaItemPropertyAlbumTitle: probe[2], MPMediaItemPropertyPlaybackDuration: @([probe[3] doubleValue])};
+        // Automatic, as the player asks: every source, then the relaxed passes.
+        FZRFetchLyrics(@"probe-automatic", info, ^(FZSyncedLyrics *lyrics) {
+            NSLog(@"[harness] lyrics probe automatic: %lu lines, first \"%@\"", (unsigned long)lyrics.lines.count,
+                  lyrics.lines.count > 3 ? lyrics.lines[3].text : @"");
+        });
         for (NSArray *source in FZRLyricsSources()) {
             NSString *key = source[0];
             if ([@[FZRLyricsAutomatic, @"navimus", @"server", FZRLyricsImported] containsObject:key]) continue;
