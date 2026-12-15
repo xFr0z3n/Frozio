@@ -169,6 +169,8 @@ UIViewController *FZLicensesPage(void) {
     FZModRow *frozio = FZLinkRow(@"Frozio", @"GNU General Public License v3.0", [FZRepoURL stringByAppendingString:@"/blob/main/LICENSE"]);
     FZModRow *taurus = FZLinkRow(@"taurus", @"Settings kit and redesign kit · GPL-3.0", @"https://github.com/xFr0z3n/taurus");
     FZModRow *kawarp = FZLinkRow(@"Kawarp", @"Fluid artwork · MIT · Copyright (c) 2026 Better Lyrics", @"https://github.com/better-lyrics/kawarp/blob/main/LICENSE");
+    FZModRow *volumeBoost = FZLinkRow(@"VolumeBoostYT", @"Volume Boost · MIT · Copyright (c) 2024 vasirakcalgux", @"https://github.com/xFr0z3n/VolumeBoostYT/blob/main/LICENSE");
+    FZModRow *oled = FZLinkRow(@"OLED keyboard", @"ichitaso's technique, as YTLitePlus uses it", @"https://gist.github.com/ichitaso/935100fd53a26f18a9060f7195a1be0e");
     return [[FZModPage alloc] initWithTitle:@"Licenses" intro:@"Frozio's own license, and the code from others it includes." sections:@[
         FZSection(nil, @[frozio]),
         FZNotedSection(nil, @[taurus], @"Frozio's settings pages, glass and palette are adapted from taurus. "
@@ -176,6 +178,10 @@ UIViewController *FZLicensesPage(void) {
         FZNotedSection(nil, @[kawarp], @"The player's Fluid artwork is a port of Kawarp. Permission is granted free of charge to deal in it "
                                        @"without restriction, provided the copyright notice and this permission notice are included. "
                                        @"It is provided \"as is\", without warranty of any kind."),
+        FZNotedSection(nil, @[volumeBoost], @"Volume Boost is adapted from VolumeBoostYT. Permission is granted free of charge to deal in it "
+                                            @"without restriction, provided the copyright notice and this permission notice are included. "
+                                            @"It is provided \"as is\", without warranty of any kind."),
+        FZNotedSection(nil, @[oled], @"Frozio's OLED keyboard is its own code, after ichitaso's hooks."),
     ] footer:nil];
 }
 

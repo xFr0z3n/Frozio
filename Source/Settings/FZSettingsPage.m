@@ -1,3 +1,5 @@
+#import "Extras/FZOLEDKeyboard.h"
+#import "Extras/VolumeBoost/FZVolumeBoost.h"
 #import "Redesign/Player/FZRKaraoke.h"
 #import "Fixes/FZPausedStatus.h"
 #import "Fixes/FZFreshStart.h"
@@ -43,6 +45,26 @@ static NSString *FZWhiteIconName(void) {
     return name;
 }
 #define kAltIconWhite FZWhiteIconName()
+// Extras → Volume Boost: VolumeBoostYT's settings, as its YouTube settings section had them.
+static UIViewController *FZVolumeBoostPage(void) {
+    FZModRow *on = FZWithSymbol(FZHideRow(@"Volume Boost", @"Louder than 100%, up to 2000%. Open the control with a swipe in from the middle of the right edge, or by shaking the phone.", FZKeyVolumeBoost), @"speaker.wave.3");
+    FZModRow *gesture = FZWithSymbol(FZChoiceRow(@"Open with", @"How the boost control opens.", FZKeyVolumeBoostGesture, @[@"Right side swipe", @"Shake"], 0), @"hand.draw");
+    FZModRow *shake = FZSliderRow(@"Shake sensitivity", @"For Shake: higher opens with a lighter shake.", 0, 1, 0.05,
+                                  ^double { NSUserDefaults *d = [FZSettings defaults]; return [d objectForKey:FZKeyVolumeBoostShake] ? [d doubleForKey:FZKeyVolumeBoostShake] : 0.5; },
+                                  ^(double value) { [[FZSettings defaults] setDouble:value forKey:FZKeyVolumeBoostShake]; },
+                                  ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+    FZModRow *remember = FZWithSymbol(FZSwitchRow(@"Remember level", @"Keeps the boost between launches; off, every launch starts at 100%.", FZKeyVolumeBoostRemember), @"bookmark");
+    FZModRow *haptics = FZWithSymbol(FZSwitchRow(@"Haptic feedback", @"A tap when a gesture opens the control.", FZKeyVolumeBoostHaptics), @"iphone.radiowaves.left.and.right");
+    FZModRow *open = FZWithSymbol(FZActionRow(@"Open the control", @"The same control the gesture opens.", ^{ FZVolumeBoostShowControl(); }), @"slider.horizontal.below.rectangle");
+    FZModRow *reset = FZWithSymbol(FZActionRow(@"Back to 100%", nil, ^{ FZVolumeBoostSetLevel(1); }), @"arrow.counterclockwise");
+    FZModRow *level = FZStatRow(@"Level", ^NSString *{ return [NSString stringWithFormat:@"%.0f%%", FZVolumeBoostLevel() * 100]; });
+    return [[FZModPage alloc] initWithTitle:@"Volume Boost" intro:@"From VolumeBoostYT. Off until you switch it on." sections:@[
+        FZNotedSection(nil, @[on], @"Very high levels distort and can harm hearing and speakers."),
+        FZSection(@"Control", @[gesture, shake, haptics]),
+        FZSection(@"Level", @[level, open, reset, remember]),
+    ] footer:nil];
+}
+
 static NSNotificationName const FZAppIconDidChange = @"FZAppIconDidChange";
 
 // What iOS shows right now is the source of truth (not a stored preference).
@@ -314,6 +336,9 @@ UIViewController *FZMakeSettingsPage(void) {
         FZNotedSection(@"Library", @[FZWithSymbol(FZSwitchRow(@"More sort options", @"Year (newest or oldest first) and Favourites for Albums.", FZKeyLibrarySorts), @"arrow.up.arrow.down"),
                                       FZWithSymbol(FZSwitchRow(@"Fix wrong covers in lists", @"NaviMus shows an earlier album's cover on a reused row.", @"fz.fix.coverReuse"), @"photo.on.rectangle")],
                        @"Applies the next time a sort menu opens or a list scrolls."),
+        FZNotedSection(@"Extras", @[FZWithSymbol(FZSwitchRow(@"OLED keyboard", @"The keyboard, its suggestions and emoji search on pure black. Switch off for the normal keyboard.", FZKeyOLEDKeyboard), @"keyboard"),
+                                     FZWithSymbol(FZPageRow(@"Volume Boost", ^UIViewController *{ return FZVolumeBoostPage(); }), @"speaker.wave.3")],
+                       @"The keyboard changes the next time it opens."),
         FZNotedSection(@"Fixes", @[guard, FZWithSymbol(FZSwitchRow(@"Tap a tab again for its first page", @"Switching tabs keeps each tab where you left it; tapping the tab you're on goes back to its first page.", FZRKeyTabsFirstPage), @"square.grid.2x2"), FZWithSymbol(FZSwitchRow(@"Start fresh", @"Every launch opens Home, each tab on its first page, instead of where you left off.", FZKeyFreshStart), @"house")], FZRestartNote),
     ]];
 #ifdef FROZIO_DEBUG
