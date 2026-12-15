@@ -630,3 +630,21 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
   asked for a second time, so the circle stayed empty. The fetched cover is now kept for that song, and asked for again
   15 s later if nothing came. Checked on the phone: Sleep monëy's cover stays through the player and the artist page,
   and the next song's replaces it.
+
+## Build 97: Speed, Snappy at zero (`fix/voiceover-hidden-card`, PR #75, 2026-12-15)
+
+- **Speed (player ⋯)** never set the speed picked: NaviMus's rate handler ignores the rate asked for and steps to its
+  next speed, round 0.5 → 0.75 → 1 → 1.25 → 1.5 → 2 (picking 1× gave 1.5×, then 2×). Frozio now steps it round to the
+  one picked, 0.15 s apart. Now Playing's rate lags NaviMus's (0.75 shown while NaviMus played and reported 1.0), so
+  the speed is read from the rate NaviMus last sets on its unmuted AVPlayer (`setRate:`, `setDefaultRate:`,
+  `playImmediatelyAtRate:`, hooked in FZRAudioLevels; the animated covers' loops are muted). The menu is called Speed and
+  ticks that speed. Checked on the phone: 1.25× → 1× in 5 steps, NaviMus reported 1.0.
+- **Snappy at zero** (the user: "zero animation … 0ms"): pages (push, pop, SwiftUI's setViewControllers), sheets and
+  alerts open and close unanimated. UIKit's menus (UIContextMenuInteraction: `_willBeginWithConfiguration:`,
+  `dismissMenu`, `_clickPresentationInteractionEnded:forPresentation:reason:`) and Frozio's player keep their
+  animation, run 20× for 0.2 s. Checked on the phone: a shot taken right after the tap shows the finished Songs page,
+  album page and ⋯ menu; Library back; playlist Edit still survives.
+- VoiceOver still reads NaviMus's covered mini player (its SwiftUI nodes don't sit under the card's view, so hiding
+  the card from accessibility changed nothing; taken out). Debug `fzr ax` now skips what VoiceOver skips.
+- Heartlock (A DANGEROUS LYFE [V1]): LRCLIB has its synced lines; found on the second pass (without the album) after
+  about 6 s. Musixmatch has lyrics it may not show.
