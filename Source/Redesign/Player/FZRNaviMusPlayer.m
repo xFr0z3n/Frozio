@@ -163,9 +163,15 @@ UIView *FZRNaviMusMiniBand(UITabBarController *tabs) {
 
 // `from`: the band is hidden above this y (its own coordinates) and left as it is below, where NaviMus's backdrop
 // behind the tab bar lies (hiding all of it left the tab bar see-through on device, build 40). 0 hides all of it.
+static BOOL knob(NSString *key) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:key];
+    return value ? [value boolValue] : YES;
+}
+
 static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
     if (!band) return;
     if (hidden) {
+        if (!knob(@"fz.debug.band.mask")) return;
         CGRect keep = from > 0 && from < band.bounds.size.height
             ? CGRectMake(0, from, band.bounds.size.width, band.bounds.size.height - from) : CGRectZero;
         CALayer *mask = band.layer.mask;
@@ -178,7 +184,7 @@ static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
         mask.frame = keep;
         band.layer.mask = mask;
         [CATransaction commit];
-        band.userInteractionEnabled = NO;
+        if (knob(@"fz.debug.band.touch")) band.userInteractionEnabled = NO;
         objc_setAssociatedObject(band, &kBandHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!sHiddenBands) sHiddenBands = [NSHashTable weakObjectsHashTable];
         [sHiddenBands addObject:band];
@@ -212,7 +218,7 @@ void FZRSetNaviMusMiniHidden(UITabBarController *tabs, BOOL hidden) {
     if ((knownCard || knownBand) && (!knownCard || stillHidden(knownCard, tabs)) && (!knownBand || stillHidden(knownBand, tabs))
         && now - sLastSearch < 1.0) return;
     sLastSearch = now;
-    UIView *card = rootCard(tabs), *band = contentBand(tabs);
+    UIView *card = rootCard(tabs), *band = knob(@"fz.debug.band.content") ? contentBand(tabs) : nil;
     sCard = card;
     sBand = band;
     NSMutableArray *views = [NSMutableArray array];
