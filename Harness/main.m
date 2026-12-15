@@ -227,6 +227,14 @@ static void startLyricsDemo(void) {
             });
         }
     }
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"FZHarnessRateProbe"]) {
+        // Which MediaRemote option makes a rate event read its playbackRate.
+        MPRemoteCommand *rate = MPRemoteCommandCenter.sharedCommandCenter.changePlaybackRateCommand;
+        for (NSString *key in @[@"kMRMediaRemoteOptionPlaybackRate", @"kMRMediaRemoteOptionPlaybackSpeed", @"playbackRate", @"kMRMediaRemoteOptionRate"]) {
+            MPChangePlaybackRateCommandEvent *e = (MPChangePlaybackRateCommandEvent *)FZRemoteEvent(rate, @{key: @1.25});
+            NSLog(@"[harness] rate probe %@ → %@ %.2f", key, NSStringFromClass(e.class), [e respondsToSelector:@selector(playbackRate)] ? e.playbackRate : -1.0);
+        }
+    }
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"FZHarnessShuffleProbe"]) {
         // Which MediaRemote option makes a shuffle event read "items" (MPShuffleTypeItems = 1).
         MPRemoteCommand *shuffle = MPRemoteCommandCenter.sharedCommandCenter.changeShuffleModeCommand;

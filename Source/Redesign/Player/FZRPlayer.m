@@ -2034,9 +2034,21 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     NSMutableArray *rates = [NSMutableArray array];
     for (NSNumber *value in @[@0.5, @0.75, @1, @1.25, @1.5, @2]) {
         UIAction *action = [UIAction actionWithTitle:[NSString stringWithFormat:@"%g×", value.doubleValue] image:nil identifier:nil handler:^(UIAction *a) {
-            BOOL ok = FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
-            if (ok) chosen = value;
-            FZLog("player: speed %@ → %d", value, ok);
+            // NaviMus's rate handler ignores the rate asked for and steps to its next speed, round 0.5 → 0.75 → 1 →
+            // 1.25 → 1.5 → 2 (device, build 96: picking 1× gave 1.5×, then 2×). It's stepped as often as it takes.
+            NSArray<NSNumber *> *cycle = @[@0.5, @0.75, @1, @1.25, @1.5, @2];
+            NSNumber *playingNow = FZNowPlayingInfo()[MPNowPlayingInfoPropertyPlaybackRate];
+            NSNumber *from = playingNow.doubleValue > 0.01 ? playingNow : (chosen ?: @1);
+            NSUInteger start = NSNotFound, target = [cycle indexOfObject:value];
+            for (NSUInteger i = 0; i < cycle.count; i++) if (fabs(cycle[i].doubleValue - from.doubleValue) < 0.01) start = i;
+            NSUInteger steps = start == NSNotFound ? 1 : (target + cycle.count - start) % cycle.count;
+            for (NSUInteger i = 0; i < steps; i++) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
+                });
+            }
+            chosen = value;
+            FZLog("player: speed %@ → %@ in %lu steps", from, value, (unsigned long)steps);
         }];
         action.state = fabs(now.doubleValue - value.doubleValue) < 0.01 ? UIMenuElementStateOn : UIMenuElementStateOff;
         [rates addObject:action];
