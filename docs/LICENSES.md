@@ -65,6 +65,9 @@ Every borrowed file or block carries a header comment `// Adapted from <repo>/<p
 | `Source/Redesign/Kit/FZRFluid.h` | `taurus/tweak/Sources/Redesigned/Kit/SGRFluid.h` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRFluid.m` | `taurus/tweak/Sources/Redesigned/Kit/SGRFluid.m` @ fe3211c (renamed SG→FZ) | GPL-3.0 |
 | `Source/Redesign/Player/FZRKaraoke.m` | `taurus/tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m` @ fe3211c (break length, dot sizes and timeline, backing scale, feathered sweep; rebuilt as one TextKit sweep per line driven by the lyrics' display link) | GPL-3.0 |
+| `Source/Redesign/Kit/FZRHaptics.h/.m` | `taurus/tweak/Sources/Shared/Haptics/SGFeedback.m` and `ControlHaptics.x` @ fe3211c (the taps and intensities, the scrubber's tenths, edges and hysteresis; no strength slider) | GPL-3.0 |
+| `Source/Redesign/Kit/FZRReveal.h/.m` | `taurus/tweak/Sources/Redesigned/Kit/SGRReveal.h/.m` @ fe3211c (curtain, 1.2 s cap, fades and curve; Frozio's page marks its parts, Snappy skips the fade) | GPL-3.0 |
+| `Source/Redesign/Player/FZRPlayer.m` (lyrics on their own, `FZRTouchWatcher`) | `taurus/tweak/Sources/Redesigned/Player/PlayerLyrics.x` @ fe3211c (4 s rest, the touch watcher, the wake tap, what keeps the controls up) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRAccent.m` | storage and picker from `taurus/tweak/Sources/Redesigned/Kit/SGRAccent.x` @ fe3211c (colour-swap hooks not ported) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRRoundButton.h`, `.m` | `taurus/tweak/Sources/Redesigned/Kit/SGRActionRow.m`, `Kit/SGRGlass.m` @ fe3211c (moved out of the album page) | GPL-3.0 |
 | `Source/Redesign/Player/FZRMiniPlayer.m` | `taurus/tweak/Sources/Redesigned/NowPlayingBar/NowPlayingBar.x` @ fe3211c (card radius, glass, progress line values; rebuilt as Frozio's own bar) | GPL-3.0 |
