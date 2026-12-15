@@ -25,6 +25,12 @@ static BOOL isBandClass(UIView *view) {
         || [name rangeOfString:@"TabAccessory"].location != NSNotFound;
 }
 
+// Frozio's own bar, told by its class: asking a SwiftUI view for its accessibilityIdentifier makes SwiftUI build its
+// accessibility while it may be in the middle of an update (suspected in the playlist Edit crash, build 85).
+static BOOL isFrozioView(UIView *view) {
+    return [NSStringFromClass(view.class) hasPrefix:@"FZ"];
+}
+
 static BOOL isSwiftUIClass(UIView *view) {
     NSString *name = NSStringFromClass(view.class);
     return [name rangeOfString:@"SwiftUI"].location != NSNotFound || isBandClass(view);
@@ -97,7 +103,7 @@ static void logRootTree(UITabBarController *tabs, UIView *host) {
                               NSStringFromCGRect(frame), view.hidden ? @" hidden" : @"", view.alpha < 1 ? [NSString stringWithFormat:@" a%.2f", view.alpha] : @"",
                               view == tabs.view ? @" (tabs)" : @""]];
         }
-        if (view == tabs.view || [view isKindOfClass:UIScrollView.class] || depth >= 7 || [view.accessibilityIdentifier isEqualToString:@"FZRMiniPlayer"]) continue;
+        if (view == tabs.view || [view isKindOfClass:UIScrollView.class] || depth >= 7 || isFrozioView(view)) continue;
         for (UIView *sub in view.subviews) { [queue addObject:sub]; [depths addObject:@(depth + 1)]; }
     }
     FZLog("player: root %@ bottom: %@", NSStringFromClass(host.class), [lines componentsJoinedByString:@" | "]);
@@ -118,7 +124,7 @@ static UIView *rootCard(UITabBarController *tabs) {
         NSInteger depth = depths.firstObject.integerValue;
         [queue removeObjectAtIndex:0];
         [depths removeObjectAtIndex:0];
-        if (view == tabs.view || [view.accessibilityIdentifier isEqualToString:@"FZRMiniPlayer"] || [view isKindOfClass:UIScrollView.class]) continue;
+        if (view == tabs.view || isFrozioView(view) || [view isKindOfClass:UIScrollView.class]) continue;
         BOOL ancestor = [tabs.view isDescendantOfView:view];
         if (!ancestor && isSwiftUIClass(view) && !view.hidden) {
             CGRect frame = [view convertRect:view.bounds toView:host];
@@ -145,7 +151,7 @@ static NSArray<UIView *> *cardCompanions(UITabBarController *tabs, UIView *card)
     while (queue.count) {
         UIView *view = queue.firstObject;
         [queue removeObjectAtIndex:0];
-        if (view == card || view == tabs.view || [view.accessibilityIdentifier isEqualToString:@"FZRMiniPlayer"]) continue;
+        if (view == card || view == tabs.view || isFrozioView(view)) continue;
         if ([view isDescendantOfView:card] || [view isKindOfClass:UIScrollView.class]) continue;
         BOOL ancestor = [tabs.view isDescendantOfView:view] || [card isDescendantOfView:view];
         if (!ancestor && isSwiftUIClass(view) && CGRectContainsRect(area, [view convertRect:view.bounds toView:host])) {
@@ -212,6 +218,7 @@ void FZRSetNaviMusMiniHidden(UITabBarController *tabs, BOOL hidden) {
         sCard = sBand = nil;
         return;
     }
+    if (!knob(@"fz.debug.band.find")) return;   // debug: no looking for NaviMus's mini player at all
     // Both still in place and masked: nothing to do, unless it's been a while (NaviMus may have built a new one).
     CFTimeInterval now = CACurrentMediaTime();
     UIView *knownCard = sCard, *knownBand = sBand;
