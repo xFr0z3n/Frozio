@@ -8,6 +8,7 @@
 // Its /api/get wants the length to agree almost exactly and answers 404 otherwise, so a miss falls
 // back to /api/search, which answers with whole recordings to pick the closest of. LRCLIB asks that
 // clients say who they are, and the mod does.
+#import "Lyrics/Retrine/RTKit.h"
 #import "Lyrics/Taurus/TLShim.h"
 #import "Lyrics/Taurus/LyricsSources.h"
 
@@ -85,6 +86,14 @@ static SGLyricsResult *recordResult(NSDictionary *record);
 static SGLyricsResult *resultFrom(NSDictionary *record) {
     SGLyricsResult *result = recordResult(record);
     if (!result) return nil;
+    // Retrine: a record someone timed by the word carries a Lyricsfile; its lines light up word by word.
+    if (!result.instrumental && [record[@"hasWordSync"] isEqual:@YES]) {
+        NSArray<SGKaraokeLine *> *worded = SGLyricsfileLines(record[@"lyricsfile"]);
+        if (worded.count) {
+            result.karaokeLines = worded;
+            result.wordTimed = YES;
+        }
+    }
     if ([record[@"trackName"] isKindOfClass:NSString.class]) result.title = record[@"trackName"];
     if ([record[@"artistName"] isKindOfClass:NSString.class]) result.artist = record[@"artistName"];
     if ([record[@"albumName"] isKindOfClass:NSString.class]) result.album = record[@"albumName"];
