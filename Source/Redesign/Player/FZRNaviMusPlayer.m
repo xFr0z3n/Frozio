@@ -12,7 +12,7 @@
 #import "Core/FZRemote.h"
 #import "Core/FZHook.h"
 
-static char kBandHiddenKey;
+static char kBandHiddenKey, kOwnMaskKey, kOwnTouchKey, kOurMaskKey;
 static NSHashTable<UIView *> *sHiddenBands;
 static BOOL sShown, sBusy;
 
@@ -175,10 +175,21 @@ static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
     if (hidden) {
         CGRect keep = from > 0 && from < band.bounds.size.height
             ? CGRectMake(0, from, band.bounds.size.width, band.bounds.size.height - from) : CGRectZero;
-        CALayer *mask = band.layer.mask;
-        if (!mask || !objc_getAssociatedObject(band, &kBandHiddenKey)) {
+        CALayer *mask = objc_getAssociatedObject(band, &kOurMaskKey), *current = band.layer.mask;
+        // SwiftUI may have a mask of its own on the band: kept, and put back when the band is shown. Dropping it
+        // (the mask set to nil on showing) is suspected in SwiftUI's trap when it rebuilt the band for a playlist's
+        // Edit (device, builds 80 to 87).
+        if (current && current != mask) {
+            FZLog("player: the band has SwiftUI's own mask (%@ %@), kept to put back", NSStringFromClass(current.class), NSStringFromCGRect(current.frame));
+            objc_setAssociatedObject(band, &kOwnMaskKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (!objc_getAssociatedObject(band, &kBandHiddenKey)) {
+            objc_setAssociatedObject(band, &kOwnTouchKey, @(band.userInteractionEnabled), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (!mask) {
             mask = [CALayer layer];
             mask.backgroundColor = UIColor.blackColor.CGColor;
+            objc_setAssociatedObject(band, &kOurMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -190,8 +201,14 @@ static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
         if (!sHiddenBands) sHiddenBands = [NSHashTable weakObjectsHashTable];
         [sHiddenBands addObject:band];
     } else {
-        band.layer.mask = nil;
-        band.userInteractionEnabled = YES;
+        CALayer *own = objc_getAssociatedObject(band, &kOwnMaskKey);
+        CALayer *ours = objc_getAssociatedObject(band, &kOurMaskKey);
+        if (ours && band.layer.mask == ours) band.layer.mask = own;   // SwiftUI's own, or none
+        objc_setAssociatedObject(band, &kOurMaskKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(band, &kOwnMaskKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSNumber *touch = objc_getAssociatedObject(band, &kOwnTouchKey);
+        band.userInteractionEnabled = touch ? touch.boolValue : YES;
+        objc_setAssociatedObject(band, &kOwnTouchKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(band, &kBandHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [sHiddenBands removeObject:band];
     }
@@ -203,7 +220,8 @@ static __weak UIView *sCard, *sBand;
 static CFTimeInterval sLastSearch;
 
 static BOOL stillHidden(UIView *view, UITabBarController *tabs) {
-    return view && view.window == tabs.view.window && objc_getAssociatedObject(view, &kBandHiddenKey) && view.layer.mask;
+    return view && view.window == tabs.view.window && objc_getAssociatedObject(view, &kBandHiddenKey)
+        && view.layer.mask && view.layer.mask == objc_getAssociatedObject(view, &kOurMaskKey);
 }
 
 // While a menu is up (and a moment after), NaviMus's band is left unmasked: a playlist's Edit, chosen from its ⋯
