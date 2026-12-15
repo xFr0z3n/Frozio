@@ -456,6 +456,8 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
         x = CGRectGetMaxX(_explicitBadge.frame) + 6;
     }
     _artists.frame = CGRectMake(x, top + nameH + 2, MAX(0, textRight - x), artistsH);
+    // Playlists show no lines between songs: each row's cover already sets them apart (the user, build 85).
+    _hairline.hidden = !_cover.hidden;
     _hairline.frame = CGRectMake(lead, b.size.height - kHairline, b.size.width - 2 * FZRSideMargin, kHairline);
 }
 @end
@@ -1062,7 +1064,7 @@ UIViewController *FZRRedesignOptionsPage(void) {
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle button", nil, FZRKeyAlbumShuffle), @"shuffle");
     FZModRow *download = FZWithSymbol(FZSwitchRow(@"Download button", @"In place of chroma.pw's +.", FZRKeyAlbumDownload), @"arrow.down.circle");
     FZModRow *meta = FZWithSymbol(FZSwitchRow(@"Genre, type and year", nil, FZRKeyAlbumMeta), @"text.alignleft");
-    FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Playlists like albums", @"The album page for playlists, each song with its cover.", FZRKeyPlaylistPage), @"music.note.list");
+    FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Redesigned playlists", @"Frozio's playlist page: a big cover, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
     FZModRow *barWhite = FZWithSymbol(FZSwitchRow(@"White bar buttons", @"Off keeps NaviMus's tint.", FZRKeyBarWhite), @"paintbrush");
     FZModRow *bareBack = FZWithSymbol(FZSwitchRow(@"Back without the page's name", nil, FZRKeyBarBareBack), @"chevron.left");
     NSMutableArray *sections = [NSMutableArray arrayWithObject:FZNotedSection(@"Bars", @[circleBack, circleMore, circleOthers, barWhite, bareBack], @"Every page, the album page and the player. Circles before iOS 26; iOS 26 draws its own glass.")];

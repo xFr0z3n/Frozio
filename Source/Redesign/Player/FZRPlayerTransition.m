@@ -46,14 +46,17 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     CGFloat screenRadius = 44;
 
     // The reveal: a rounded window in the player's own coordinates (they include a swipe's offset when closing).
-    UIView *window = [UIView new];
+    // Closing after a swipe goes on from the window the swipe left (FZRPlayer's shrinkTowardMini:).
+    UIView *window = !self.presenting && view.maskView ? view.maskView : [UIView new];
     window.backgroundColor = UIColor.blackColor;
     window.layer.cornerCurve = kCACornerCurveContinuous;
     CGRect small = [container convertRect:miniFrame toView:view];
     CGRect large = view.bounds;
-    window.frame = self.presenting ? small : large;
-    window.layer.cornerRadius = self.presenting ? miniRadius : screenRadius;
-    view.maskView = window;
+    if (window != view.maskView) {
+        window.frame = self.presenting ? small : large;
+        window.layer.cornerRadius = self.presenting ? miniRadius : screenRadius;
+        view.maskView = window;
+    }
 
     // The flying cover: the mini player's picture to the player's, or back.
     UIImageView *miniArt = imageViewFor(mini, @"artworkView");
@@ -100,8 +103,11 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
             if (miniShown) [UIView addKeyframeWithRelativeStartTime:presenting ? 0 : 0.5 relativeDuration:0.5 animations:^{ mini.alpha = presenting ? 0 : 1; }];
         } completion:nil];
     }];
+    CFTimeInterval began = CACurrentMediaTime();
     [animator addCompletion:^(UIViewAnimatingPosition position) {
         BOOL cancelled = context.transitionWasCancelled;
+        FZLog("player transition: %@ done after %.0f ms (position %ld, cancelled %d)", presenting ? @"open" : @"close",
+              (CACurrentMediaTime() - began) * 1000, (long)position, cancelled);
         view.maskView = nil;
         [flyer removeFromSuperview];
         playerArt.alpha = 1;
@@ -118,7 +124,15 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     // 75 and 84, with Snappy off). The first frame now goes out showing the mini bar's shape, and the grow follows.
     [CATransaction flush];
     dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_async(dispatch_get_main_queue(), ^{ [animator startAnimation]; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [animator startAnimation];
+            FZLog("player transition: started %.0f ms in, running %d, animations on the window %@, on the player %@",
+                  (CACurrentMediaTime() - began) * 1000, animator.running, window.layer.animationKeys, view.layer.animationKeys);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                FZLog("player transition: at 120 ms window %@ opacity %.2f, running %d", NSStringFromCGRect(window.layer.presentationLayer.frame),
+                      view.layer.presentationLayer.opacity, animator.running);
+            });
+        });
     });
 }
 @end
