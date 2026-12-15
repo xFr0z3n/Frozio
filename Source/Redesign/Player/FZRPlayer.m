@@ -910,6 +910,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     FZRRoundButton *_lyricsButton, *_queue;
     NSTimer *_timer;
     NSString *_coverSong, *_downloadedSong;
+    NSString *_serverCoverSong;   // the song whose cover was asked of the server
     NSDictionary *_pending;          // the song a skip goes to, shown at once (NaviMus reports it only once it loads)
     NSString *_pendingFrom;          // the song playing when it was asked
     CFTimeInterval _pendingUntil;
@@ -953,6 +954,24 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     label.textColor = color;
     [self.view addSubview:label];
     return label;
+}
+
+// Shows `image` as the song's cover everywhere in the player.
+- (void)showCover:(UIImage *)image forSong:(NSString *)song {
+    if (!image) return;
+    BOOL animated = _cover.image != nil && self.view.window != nil;
+    if (animated) {
+        [UIView transitionWithView:_cover duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
+                        animations:^{ self->_cover.image = image; } completion:nil];
+    } else {
+        _cover.image = image;
+    }
+    [_field setArtwork:image identity:song animated:animated];
+    [_fluid setImage:image animated:animated];
+    [_visualizer setImage:image];
+    [_lyricsShader setImage:image];
+    _coverSong = song;
+    [self prefetchAnimatedCovers];
 }
 
 // chroma.pw's player: Fluid artwork (its Kawarp field) behind everything; the redesign's other fields as options.
@@ -1231,29 +1250,27 @@ static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
     _download.accessibilityLabel = downloadButton ? @"Download" : @"Add to Playlist";
     _download.glyph.tintColor = downloaded ? FZRAccent() : FZRPrimary();
     if (![song isEqualToString:_coverSong] || !_cover.image) {
-        UIImage *image = FZNowPlayingArtwork(CGSizeMake(600, 600));
-        if (!image) {
-            // NaviMus's copy on the phone when it gives the system no picture (offline, or after a relaunch).
-            NSDictionary *current = FZRNaviMusQueue()[@"current"];
-            id coverID = [current isKindOfClass:NSDictionary.class] && [current[@"id"] isEqual:song] ? current[@"coverArt"] : nil;
-            if ([coverID isKindOfClass:NSString.class]) image = FZRNaviMusCachedCover(coverID);
+        // The song's own cover first, by its cover ID: NaviMus's copy on the phone, else the server's. Now Playing's
+        // picture can still be the last song's for a moment after a skip, and taken then it stayed for the whole song
+        // (the user, build 101: COCOON's cover over a lyfëstyle song). It is only used for a song with no cover ID.
+        NSDictionary *current = FZRNaviMusQueue()[@"current"];
+        id coverID = [current isKindOfClass:NSDictionary.class] && [current[@"id"] isEqual:song] ? current[@"coverArt"] : nil;
+        if (![coverID isKindOfClass:NSString.class] || ![coverID length]) coverID = nil;
+        UIImage *image = coverID ? FZRNaviMusCachedCover(coverID) : FZNowPlayingArtwork(CGSizeMake(600, 600));
+        if (!image && coverID && ![song isEqualToString:_serverCoverSong]) {
+            _serverCoverSong = song;
+            NSURL *url = FZServerCoverURL(coverID, 900);
+            __weak typeof(self) weakPlayer = self;
+            if (url) FZServerImage(url, ^(UIImage *cover) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    typeof(self) player = weakPlayer;
+                    if (!player || ![song isEqualToString:FZNowPlayingSongID()]) return;
+                    // No server (offline): Now Playing's picture, by now the song's own.
+                    [player showCover:cover ?: FZNowPlayingArtwork(CGSizeMake(600, 600)) forSong:song];
+                });
+            });
         }
-        if (image) {
-            BOOL animated = _cover.image != nil && self.view.window != nil;
-            _coverSong = nil;   // a cover shown ahead from the cache is replaced by Now Playing's
-            if (animated) {
-                [UIView transitionWithView:_cover duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
-                                animations:^{ self->_cover.image = image; } completion:nil];
-            } else {
-                _cover.image = image;
-            }
-            [_field setArtwork:image identity:song animated:animated];
-            [_fluid setImage:image animated:animated];
-            [_visualizer setImage:image];
-            [_lyricsShader setImage:image];
-            _coverSong = song;
-            [self prefetchAnimatedCovers];
-        }
+        if (image) [self showCover:image forSong:song];
         [self updateArtwork];
         if (_lyricsOpen && ![_lyrics showSong:FZNowPlayingSongID()]) {
             NSString *next = FZNowPlayingSongID();
