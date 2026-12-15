@@ -1,4 +1,6 @@
-// See FZOLEDKeyboard.h. Each hook reads the switch live; a keyboard already on screen changes the next time it shows.
+// See FZOLEDKeyboard.h. On iOS 17 the keys are drawn by the system's keyboard process (the app holds a
+// _UIRemoteKeyboardPlaceholderView); the look it is given at the app's first keyboard stays until the app restarts
+// (device, build 99: switched off, still black until a restart). TUIEmojiSearchView isn't in the app's process at all.
 #import <UIKit/UIKit.h>
 #import "Extras/FZOLEDKeyboard.h"
 #import "Settings/Kit/FZKitCore.h"
@@ -14,10 +16,9 @@ static void blacken(UIView *view) {
 }
 
 // Views that paint the keyboard's backdrop: black once in a window.
-static IMP o_layoutMove, o_dockMove, o_emojiMove;
+static IMP o_layoutMove, o_dockMove;
 static void h_layoutMove(UIView *self, SEL _cmd) { ((void (*)(id, SEL))o_layoutMove)(self, _cmd); blacken(self); }
 static void h_dockMove(UIView *self, SEL _cmd) { ((void (*)(id, SEL))o_dockMove)(self, _cmd); blacken(self); }
-static void h_emojiMove(UIView *self, SEL _cmd) { ((void (*)(id, SEL))o_emojiMove)(self, _cmd); blacken(self); }
 
 // The prediction bar (and the candidate bar of keyboards with one).
 static IMP o_predictionLoad, o_candidateLoad;
@@ -31,7 +32,6 @@ static void h_setLight(id self, SEL _cmd, BOOL light) { ((void (*)(id, SEL, BOOL
 void FZInstallOLEDKeyboard(void) {
     FZHookInstanceMethodNamed(@"UIKeyboardLayoutStar", @"didMoveToWindow", "v@:", (IMP)h_layoutMove, &o_layoutMove, "oledkb.layout");
     FZHookInstanceMethodNamed(@"UIKeyboardDockView", @"didMoveToWindow", "v@:", (IMP)h_dockMove, &o_dockMove, "oledkb.dock");
-    FZHookInstanceMethodNamed(@"TUIEmojiSearchView", @"didMoveToWindow", "v@:", (IMP)h_emojiMove, &o_emojiMove, "oledkb.emoji");
     FZHookInstanceMethodNamed(@"UIPredictionViewController", @"loadView", "v@:", (IMP)h_predictionLoad, &o_predictionLoad, "oledkb.prediction");
     FZHookInstanceMethodNamed(@"UICandidateViewController", @"loadView", "v@:", (IMP)h_candidateLoad, &o_candidateLoad, "oledkb.candidate");
     FZHookInstanceMethodNamed(@"UIKBRenderConfig", @"setLightKeyboard:", "v@:B", (IMP)h_setLight, &o_setLight, "oledkb.light");

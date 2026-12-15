@@ -665,3 +665,20 @@ The user: wrong lyrics on lyfëstyle [V1] (Unreleased), "either no lyrics at all
 - A search is only made with the song's own info: Now Playing's if it names the song, else NaviMus's queue entry for
   it; otherwise not searched (and not noted as missing).
 - Checked on the phone: all 10 songs of lyfëstyle [V1] (LRCLIB, this song's record each; dont tëll in step), Eaters.
+
+## Build 99: OLED keyboard, Volume Boost (`feat/oled-keyboard-volume-boost`, PR #77, 2026-12-15)
+
+- **OLED keyboard** (Settings → Extras, on until switched off, so a clean install has it): ichitaso's technique as
+  YTLitePlus/uYouEnhanced inject it, written for Frozio (`Source/Extras/FZOLEDKeyboard.m`): `UIKBRenderConfig
+  setLightKeyboard:` forced NO, and the in-process keyboard views (layout, dock, prediction and candidate bars) black.
+  On iOS 17 the keyboard is drawn by the system's keyboard process, so a change applies after an app restart. Checked
+  on the phone by the user: black with grey keys when on; normal dark grey after switching off and restarting.
+- **Volume Boost** (Settings → Extras → Volume Boost, off until switched on): VolumeBoostYT 1.3.3 (the user's fork,
+  60 commits ahead of irum0320's, MIT) in `Source/Extras/VolumeBoost/`. Logos hooks rewritten as FZHook; YouTube's
+  settings replaced by a Frozio page (open with right-side swipe or shake, shake sensitivity, haptics, remember level,
+  open the control, back to 100%). Unlike the tweak, the volume NaviMus asks a player for is kept and boosted (the
+  tweak sets 1 first), so NaviMus's own volume changes survive. Checked on the phone by the user: the edge swipe opens
+  it and boosting is louder. Left on for the user.
+- Checked on the phone (build 98): lyrics styles Default and Accent (live), lock screen lyrics sending lines, Home's
+  filter and ⋯ menus.
+- The user asked for the mini player's artist to stay as it is (a short-lived change to always show it was reverted).

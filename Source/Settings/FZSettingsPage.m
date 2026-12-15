@@ -336,9 +336,9 @@ UIViewController *FZMakeSettingsPage(void) {
         FZNotedSection(@"Library", @[FZWithSymbol(FZSwitchRow(@"More sort options", @"Year (newest or oldest first) and Favourites for Albums.", FZKeyLibrarySorts), @"arrow.up.arrow.down"),
                                       FZWithSymbol(FZSwitchRow(@"Fix wrong covers in lists", @"NaviMus shows an earlier album's cover on a reused row.", @"fz.fix.coverReuse"), @"photo.on.rectangle")],
                        @"Applies the next time a sort menu opens or a list scrolls."),
-        FZNotedSection(@"Extras", @[FZWithSymbol(FZSwitchRow(@"OLED keyboard", @"The keyboard, its suggestions and emoji search on pure black. Switch off for the normal keyboard.", FZKeyOLEDKeyboard), @"keyboard"),
+        FZNotedSection(@"Extras", @[FZWithSymbol(FZSwitchRow(@"OLED keyboard", @"The keyboard and its suggestions on pure black. Switch off for the normal keyboard.", FZKeyOLEDKeyboard), @"keyboard"),
                                      FZWithSymbol(FZPageRow(@"Volume Boost", ^UIViewController *{ return FZVolumeBoostPage(); }), @"speaker.wave.3")],
-                       @"The keyboard changes the next time it opens."),
+                       @"The keyboard changes after you restart the app."),
         FZNotedSection(@"Fixes", @[guard, FZWithSymbol(FZSwitchRow(@"Tap a tab again for its first page", @"Switching tabs keeps each tab where you left it; tapping the tab you're on goes back to its first page.", FZRKeyTabsFirstPage), @"square.grid.2x2"), FZWithSymbol(FZSwitchRow(@"Start fresh", @"Every launch opens Home, each tab on its first page, instead of where you left off.", FZKeyFreshStart), @"house")], FZRestartNote),
     ]];
 #ifdef FROZIO_DEBUG
