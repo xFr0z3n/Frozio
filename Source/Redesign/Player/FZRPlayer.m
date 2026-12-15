@@ -2022,6 +2022,27 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     return action;
 }
 
+static void FZRStepRate(MPRemoteCommand *rate, NSArray<NSNumber *> *cycle, NSUInteger expect, NSUInteger left, NSNumber *value) {
+    if (left == 0) return;
+    FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
+    if (left == 1) return;
+    __block NSUInteger tries = 0;
+    __block void (^wait)(void);
+    __block __weak void (^weakWait)(void);
+    wait = ^{
+        NSNumber *now = FZNowPlayingInfo()[MPNowPlayingInfoPropertyPlaybackRate];
+        BOOL reached = expect != NSNotFound && fabs(now.doubleValue - cycle[expect].doubleValue) < 0.01;
+        if (reached || ++tries >= 15) {
+            FZRStepRate(rate, cycle, expect == NSNotFound ? NSNotFound : (expect + 1) % cycle.count, left - 1, value);
+            return;
+        }
+        void (^again)(void) = weakWait;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), again);
+    };
+    weakWait = wait;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), wait);
+}
+
 // NaviMus's playback speed through its own rate handler, when it has one.
 - (UIMenuElement *)speedMenu {
     MPRemoteCommand *rate = MPRemoteCommandCenter.sharedCommandCenter.changePlaybackRateCommand;
@@ -2042,12 +2063,10 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
             NSUInteger start = NSNotFound, target = [cycle indexOfObject:value];
             for (NSUInteger i = 0; i < cycle.count; i++) if (fabs(cycle[i].doubleValue - from.doubleValue) < 0.01) start = i;
             NSUInteger steps = start == NSNotFound ? 1 : (target + cycle.count - start) % cycle.count;
-            for (NSUInteger i = 0; i < steps; i++) {
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    FZRemoteSendWithOptions(rate, @{@"kMRMediaRemoteOptionPlaybackRate": value});
-                });
-            }
+            // One step at a time: a second step 0.15 s after the first was lost (device, build 98). The next goes
+            // once Now Playing shows the speed reached, or after 1.5 s at the latest.
             chosen = value;
+            FZRStepRate(rate, cycle, start == NSNotFound ? NSNotFound : (start + 1) % cycle.count, steps, value);
             FZLog("player: speed %@ → %@ in %lu steps", from, value, (unsigned long)steps);
         }];
         action.state = fabs(now.doubleValue - value.doubleValue) < 0.01 ? UIMenuElementStateOn : UIMenuElementStateOff;
