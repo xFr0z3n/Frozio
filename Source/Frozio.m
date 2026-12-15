@@ -1,5 +1,7 @@
 // Frozio entry point. The constructor evaluates the version gate; every module installs itself
 // only when the gate passes, and each checks its own setting and preconditions.
+#import "Extras/FZOLEDKeyboard.h"
+#import "Extras/VolumeBoost/FZVolumeBoost.h"
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import "Redesign/Player/FZRAudioLevels.h"
@@ -81,5 +83,7 @@ __attribute__((constructor)) static void FrozioInit(void) {
         FZInstallCoverReuseFix();   // NaviMus's grids keep a reused cell's old cover (reads its switch live)
         FZInstallSnappy();          // "Snappy": what opens and closes is done at once (reads its switch live)
         FZInstallPausedStatus();    // "stopped" to the server after a while paused (reads its choice live)
+        FZInstallOLEDKeyboard();    // black keyboard (on until switched off; reads its switch live)
+        FZInstallVolumeBoost();     // VolumeBoostYT's boost above 100% (off until switched on; reads its settings live)
     }
 }

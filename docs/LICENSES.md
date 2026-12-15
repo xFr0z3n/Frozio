@@ -71,6 +71,8 @@ Every borrowed file or block carries a header comment `// Adapted from <repo>/<p
 | `Source/Redesign/Player/FZRPlayer.m` | `taurus/tweak/Sources/Redesigned/Player/PlayerHeader.x`, `PlayerArtwork.x`, `PlayerControls.x`, `PlayerFooter.x`, `PlayerField.x`, `PlayerLyrics.x`, `Lyrics/SGRKaraokeView.m`, `Lyrics/LyricsLook.m` @ fe3211c (layout and lyrics values and structure; rebuilt as a standalone player for NaviMus) | GPL-3.0 |
 | `Source/Redesign/FZRBarButtons.m` | `taurus/tweak/Sources/Redesigned/Player/PlayerHeader.x`, `Kit/SGRGlass.m` @ fe3211c (the 44 pt round glass behind top bar buttons) | GPL-3.0 |
 | `Source/Redesign/Kit/FZRKawarp.m` | `better-lyrics/kawarp@f4a4b29`, `packages/core/src/index.ts`, `defaults.ts` (shaders rewritten in Metal, same constants and passes) | MIT |
+| `Source/Extras/VolumeBoost/FZVolumeBoost.m`, `FZVolumeBoostHUD.h`, `.m` | `xFr0z3n/VolumeBoostYT@2915530` (1.3.3, fork of irum0320/VolumeBoostYT), `Tweak.x`, `PlaybackPersistence.x`, `YTVolumeHUD.h/.m` (Logos hooks as FZHook, YouTube settings left out, Frozio settings, off by default, the player's own volume kept and boosted) | MIT |
+| `Source/Extras/FZOLEDKeyboard.m` | Frozio's own code after ichitaso's OLED keyboard hooks (gist 935100fd53a26f18a9060f7195a1be0e, as YTLitePlus `Source/Themes.xm` gOLEDKB uses them); no code copied | — |
 
 ## Build-time tools (not shipped)
 
@@ -84,6 +86,18 @@ Every borrowed file or block carries a header comment `// Adapted from <repo>/<p
 MIT License
 
 Copyright (c) 2026 Better Lyrics
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## VolumeBoostYT's notice
+
+MIT License
+
+Copyright (c) 2024 vasirakcalgux
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
