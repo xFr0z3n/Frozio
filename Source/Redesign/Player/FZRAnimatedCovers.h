@@ -12,6 +12,7 @@
 #import <UIKit/UIKit.h>
 
 extern NSString *const FZRKeyAnimatedCoversURL;    // "fz.animatedCovers.url": the folder, "" = off
+extern NSString *const FZRKeyAnimatedFullScreen;   // "fz.redesign.player.animatedFullScreen": the video fills the player
 extern NSString *const FZRKeyAnimatedCoversUser;   // "fz.animatedCovers.user"
 extern NSNotificationName const FZRAnimatedCoversDidChangeNotification;   // the folder or its list changed
 

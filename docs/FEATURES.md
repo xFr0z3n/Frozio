@@ -699,3 +699,17 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
   The back button works through the curtain. With Snappy on there is no fade.
 - Checked on the phone: lyrics on their own (backroads: controls fade after 4 s, a tap brings them back without a seek,
   a pause brings them back and keeps them); album page shown whole 0.11 s after opening; haptics felt by the user.
+
+## Build 101: skip buttons, CI watchdog (`fix/alone-skip-buttons`, 2026-12-15)
+
+- **Lyrics on their own:** the skip buttons stayed when the other controls faded (the user's screenshot): each
+  refresh set them back to full. They fade with the rest now; checked on the phone.
+- **CI (after Retrine, GPL-3.0):**
+  - Mac watchdog in build.yml: when a build waits 5 min for a Mac, it starts the same build on the next kind
+    (macos-latest → macos-26-intel → macos-15, up to 4 tries) and the new run cancels the old. Build 101 needed it:
+    tries 1–3 got no Mac, try 4 built.
+  - ccache for the tweak's objects, with a plain rebuild if a ccache build fails for any reason.
+  - Checks on every pull request (Linux, no Mac wait): `scripts/check-repo.py` (adapted files listed in
+    LICENSES.md, no settings key defined twice, no NSLog, hook labels unique) and that the workflows parse.
+  - `scripts/ci-build.sh [--follow] [branch]`: starts a build and follows the watchdog's tries until one finishes.
+- One constant for the full-screen animated cover key (`FZRKeyAnimatedFullScreen`), which two files had each defined.
