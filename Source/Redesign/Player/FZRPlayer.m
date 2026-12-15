@@ -30,6 +30,7 @@
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Player/FZRLyricsStyle.h"
 #import "Redesign/Player/FZRKaraoke.h"
+#import "Redesign/Kit/FZRHaptics.h"
 #import "Redesign/FZRSnappy.h"
 #import "Redesign/Kit/FZRThermal.h"
 #import "Prefs/FZSettings.h"
@@ -192,12 +193,14 @@ static UIMenu *sleepMenu(void) {
 - (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     _scrubbing = YES;
     [self follow:touch];
+    FZRScrubFeedbackBegan(self.value);
     FZRAnimate(FZRMotionPress, ^{ [self layoutIfNeeded]; }, nil);
     return YES;
 }
-- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self follow:touch]; return YES; }
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self follow:touch]; FZRScrubFeedbackMoved(self.value); return YES; }
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     _scrubbing = NO;
+    FZRScrubFeedbackEnded();
     FZRAnimate(FZRMotionPress, ^{ [self layoutIfNeeded]; }, nil);
     [self sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
 }
@@ -1041,7 +1044,7 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     _lyrics.alpha = 0;
     _lyrics.hidden = YES;
     __weak typeof(self) weakSelf = self;
-    _lyrics.seek = ^(NSTimeInterval seconds) { [weakSelf seekTo:seconds]; };
+    _lyrics.seek = ^(NSTimeInterval seconds) { FZRPlayFeedback(FZRFeedbackDetent); [weakSelf seekTo:seconds]; };
     [view addSubview:_lyrics];
     _queueList = [FZRQueueView new];
     _queueList.alpha = 0;
@@ -1474,12 +1477,14 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 - (void)closePlayer { [self dismissViewControllerAnimated:YES completion:nil]; }
 
 - (void)playPause {
+    FZRPlayPauseFeedback();
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     BOOL done = FZRemoteSend(center.togglePlayPauseCommand) || FZRemoteSend(FZNowPlayingIsPlaying() ? center.pauseCommand : center.playCommand);
     if (!done) FZLogError("player: NaviMus has no play/pause handler");
 }
 
 - (void)next {
+    FZRPlayFeedback(FZRFeedbackSkip);
     NSDictionary *queue = _repeatMode == 2 ? nil : FZRNaviMusQueue();
     NSDictionary *coming = firstIn(queue, @[@"next", @"context", @"autoplay"]);
     if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand)) { FZLogError("player: no next-track handler"); return; }
@@ -1488,6 +1493,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 
 // NaviMus's own previous-track handler, as the lock screen's button: back a song in the first 3 s, else the start.
 - (void)previous {
+    FZRPlayFeedback(FZRFeedbackSkip);
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     NSDictionary *queue = FZNowPlayingElapsed() < 3 && _repeatMode != 2 ? FZRNaviMusQueue() : nil;
     NSArray *history = [queue[@"history"] isKindOfClass:NSArray.class] ? queue[@"history"] : nil;
@@ -1497,6 +1503,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 }
 
 - (void)toggleShuffle {
+    FZRPlayFeedback(FZRFeedbackToggle);
     BOOL on = !_shuffleOn;
     BOOL ok = FZRemoteSendWithOptions(MPRemoteCommandCenter.sharedCommandCenter.changeShuffleModeCommand,
                                       @{@"kMRMediaRemoteOptionShuffleMode": on ? @3 : @1});
@@ -1506,6 +1513,7 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
 }
 
 - (void)cycleRepeat {
+    FZRPlayFeedback(FZRFeedbackToggle);
     NSInteger mode = (_repeatMode + 1) % 3;
     // MediaRemote's repeat modes: 1 off, 2 one, 3 all.
     NSNumber *option = mode == 0 ? @1 : mode == 2 ? @2 : @3;
@@ -1642,6 +1650,7 @@ static const NSTimeInterval kRest = 4;
 }
 
 - (void)toggleLyrics {
+    FZRPlayFeedback(FZRFeedbackToggle);
     if (_lyricsOpen) { [self setLyricsOpen:NO]; return; }
     NSString *song = FZNowPlayingSongID();
     if ([_lyrics showSong:song]) {
@@ -2037,9 +2046,10 @@ static NSDictionary *currentSong(void) {
 }
 
 // NaviMus's queue, in Frozio's player (as NaviMus's player shows it: the cover up top, the list above the bar).
-- (void)openQueue { [self setLyricsOpen:NO queueOpen:!_queueOpen]; }
+- (void)openQueue { FZRPlayFeedback(FZRFeedbackToggle); [self setLyricsOpen:NO queueOpen:!_queueOpen]; }
 
 - (void)titleButton {
+    FZRPlayFeedback(FZRFeedbackAdd);
     if (FZHidden(FZRKeyPlayerDownload)) { [self download]; return; }
     [self naviMusSongAction:@[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"] what:@"Add to playlist" dismissFirst:YES];
 }

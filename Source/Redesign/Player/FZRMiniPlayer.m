@@ -2,6 +2,7 @@
 // taurus/tweak/Sources/Redesigned/NowPlayingBar/NowPlayingBar.x @ fe3211c (GPL-3.0): the card's 24 pt radius,
 // its glass, the cover, the 2 pt progress line 3 pt off the bottom with a 24 % white track.
 // See FZRPlayer.h for how it sits over NaviMus's own.
+#import "Redesign/Kit/FZRHaptics.h"
 #import "Redesign/Player/FZRAnimatedCovers.h"
 #import <AVKit/AVKit.h>
 #import <objc/runtime.h>
@@ -374,12 +375,13 @@ static char kBarGlassKey;
 - (void)open { FZRPresentPlayer(); }
 
 - (void)playPause {
+    FZRPlayPauseFeedback();
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     BOOL done = FZRemoteSend(center.togglePlayPauseCommand) || FZRemoteSend(FZNowPlayingIsPlaying() ? center.pauseCommand : center.playCommand);
     if (!done) FZLogError("player: NaviMus has no play/pause handler");
 }
-- (void)next { if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand)) FZLogError("player: no next-track handler"); }
-- (void)previous { if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.previousTrackCommand)) FZLogError("player: no previous-track handler"); }
+- (void)next { FZRPlayFeedback(FZRFeedbackSkip); if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.nextTrackCommand)) FZLogError("player: no next-track handler"); }
+- (void)previous { FZRPlayFeedback(FZRFeedbackSkip); if (!FZRemoteSend(MPRemoteCommandCenter.sharedCommandCenter.previousTrackCommand)) FZLogError("player: no previous-track handler"); }
 
 - (void)swiped:(UISwipeGestureRecognizer *)swipe {
     if (!FZEnabled(FZRKeyMiniSwipe)) return;
@@ -387,6 +389,7 @@ static char kBarGlassKey;
 }
 
 - (void)titleButton {
+    FZRPlayFeedback(FZRFeedbackAdd);
     if (FZHidden(FZRKeyMiniDownloadInstead)) { [self download]; return; }
     __weak typeof(self) weakSelf = self;
     FZRNaviMusPlayerAction(self.tabs, self, @[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"], ^(BOOL ok, NSString *why) {
