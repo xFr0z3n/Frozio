@@ -1,4 +1,4 @@
-// FZRLightAccentText: NaviMus fills its prominent pills with the accent and draws their label and icon in white: the
+// FZRLightAccentText (also any pill NaviMus draws white, whatever the accent): NaviMus fills its prominent pills with the accent and draws their label and icon in white: the
 // selected Search filter ("Albums"), the artist page's Play. With a white or very light accent they vanish (the user's
 // screenshots, builds 60/61: empty white pills). While the accent is light, whatever sits inside such a pill (a
 // sibling of a capsule-shaped SwiftUI shape, within its frame) draws in difference blend: white on the light pill
@@ -30,6 +30,65 @@ static BOOL isPill(UIView *view) {
     return isShape(view) && size.height >= 28 && size.height <= 64 && size.width >= size.height * 1.5 && !view.hidden && view.alpha > 0.5;
 }
 
+// The pill's own colour, read at its left end (where no label sits): NaviMus also draws some pills white whatever
+// the accent (a playlist's Play, the user's screenshot, build 87: an empty white pill with a cyan accent).
+static char kPillLightKey, kPillCheckedKey;
+static BOOL pillIsLight(UIView *pill) {
+    CFTimeInterval now = CACurrentMediaTime();
+    NSNumber *checked = objc_getAssociatedObject(pill, &kPillCheckedKey);
+    if (checked && now - checked.doubleValue < 1.0) return [objc_getAssociatedObject(pill, &kPillLightKey) boolValue];
+    // SwiftUI draws the fill in the pill's container (the hit-testing view itself draws nothing): that container is
+    // rendered at one point near the pill's left end, where no label sits.
+    UIView *host = pill.superview ?: pill;
+    CGPoint point = [pill convertPoint:CGPointMake(MIN(8, pill.bounds.size.width / 4), pill.bounds.size.height / 2) toView:host];
+    unsigned char pixel[4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    BOOL light = NO;
+    if (context) {
+        CGContextTranslateCTM(context, -point.x, -point.y);
+        [host.layer renderInContext:context];
+        CGContextRelease(context);
+        CGFloat alpha = pixel[3] / 255.0;
+        if (alpha > 0.5) light = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0 / alpha > 0.75;
+    }
+    objc_setAssociatedObject(pill, &kPillCheckedKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(pill, &kPillLightKey, @(light), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return light;
+}
+
+// Whether what's drawn in a view (a label, an icon) is light: only a light label on a light pill is inverted. A dark
+// label on a white pill is already readable, and difference blend would have turned it white.
+static char kContentLightKey, kContentCheckedKey;
+static BOOL contentIsLight(UIView *view) {
+    CFTimeInterval now = CACurrentMediaTime();
+    NSNumber *checked = objc_getAssociatedObject(view, &kContentCheckedKey);
+    if (checked && now - checked.doubleValue < 1.0) return [objc_getAssociatedObject(view, &kContentLightKey) boolValue];
+    size_t width = MAX(1, MIN(64, (size_t)ceil(view.bounds.size.width))), height = MAX(1, MIN(64, (size_t)ceil(view.bounds.size.height)));
+    unsigned char *pixels = calloc(width * height * 4, 1);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = pixels ? CGBitmapContextCreate(pixels, width, height, 8, width * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast) : NULL;
+    CGColorSpaceRelease(space);
+    double sum = 0, weight = 0;
+    if (context) {
+        CGContextScaleCTM(context, width / MAX(1, view.bounds.size.width), height / MAX(1, view.bounds.size.height));
+        [view.layer renderInContext:context];
+        CGContextRelease(context);
+        for (size_t i = 0; i < width * height; i++) {
+            double a = pixels[i * 4 + 3] / 255.0;
+            if (a < 0.3) continue;
+            sum += (0.2126 * pixels[i * 4] + 0.7152 * pixels[i * 4 + 1] + 0.0722 * pixels[i * 4 + 2]) / 255.0 / a;
+            weight += 1;
+        }
+    }
+    free(pixels);
+    BOOL light = weight > 0 && sum / weight > 0.7;
+    objc_setAssociatedObject(view, &kContentCheckedKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &kContentLightKey, @(light), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return light;
+}
+
 static void setMarked(UIView *view, BOOL on) {
     BOOL marked = objc_getAssociatedObject(view, &kMarkedKey) != nil;
     if (on == marked) return;
@@ -41,15 +100,17 @@ static void scan(UIView *view, BOOL light, NSInteger depth, NSUInteger *budget) 
     if (depth > 40 || *budget == 0) return;
     NSArray<UIView *> *subs = view.subviews;
     NSMutableArray<UIView *> *pills = nil;
-    if (light) {
-        for (UIView *sub in subs) if (isPill(sub)) { if (!pills) pills = [NSMutableArray array]; [pills addObject:sub]; }
+    for (UIView *sub in subs) {
+        if (!isPill(sub) || !(light || pillIsLight(sub))) continue;
+        if (!pills) pills = [NSMutableArray array];
+        [pills addObject:sub];
     }
     for (UIView *sub in subs) {
         (*budget)--;
         BOOL inside = NO;
         if (pills && !isPill(sub) && isContent(sub)) {
             for (UIView *pill in pills) {
-                if (CGRectContainsRect(CGRectInset(pill.frame, -1, -1), sub.frame)) { inside = YES; break; }
+                if (CGRectContainsRect(CGRectInset(pill.frame, -1, -1), sub.frame)) { inside = contentIsLight(sub); break; }
             }
         }
         setMarked(sub, inside);
