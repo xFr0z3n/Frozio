@@ -14,10 +14,13 @@
 NSString *const FZKeySnappy = @"fz.snappy";
 // Twice as fast: quick, but the animation still shows (at 1000× the player's growing out of the mini bar was gone;
 // the user, build 75).
-static const float kFast = 2;
-static const NSTimeInterval kBurst = 0.6;    // wall-clock time a transition runs fast (1.2 s of animation time)
+// Only for what keeps its animation (menus, Frozio's player): 20× for a fifth of a second, so a menu's 0.4 s opening
+// is over in 20 ms. Everything else isn't animated at all with Snappy.
+static const float kFast = 20;
+static const NSTimeInterval kBurst = 0.2;
 
 static NSInteger sBursts;
+static BOOL snappy(void);
 
 static void setSpeed(float speed) {
     CFTimeInterval now = CACurrentMediaTime();
@@ -37,7 +40,7 @@ static void setSpeed(float speed) {
 
 // A transition is starting: fast now, normal again shortly after (a later one extends it).
 void FZSnappyBurst(void) {
-    if (![[FZSettings defaults] boolForKey:FZKeySnappy]) return;
+    if (!snappy()) return;
     sBursts++;
     setSpeed(kFast);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kBurst * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -47,33 +50,66 @@ void FZSnappyBurst(void) {
 
 static IMP fz_origPresent, fz_origDismiss, fz_origPush, fz_origPop, fz_origSetVCs, fz_origPopToRoot;
 
+static BOOL snappy(void) { return [[FZSettings defaults] boolForKey:FZKeySnappy]; }
+
+// Snappy is "zero animation" (the user, build 98: albums still slid in): pages, sheets and alerts are shown and taken
+// away without animating. Two keep theirs, sped up instead: Frozio's player (it is instant with Snappy itself, and
+// sets its views up around its own transition), and UIKit's menus, whose animation UIKit drives.
+static BOOL keepsAnimation(UIViewController *vc) {
+    NSString *name = NSStringFromClass(vc.class);
+    return [name hasPrefix:@"FZR"] || [name containsString:@"ContextMenu"] || [name containsString:@"_UIMenu"];
+}
+
 static void fz_present(UIViewController *self, SEL _cmd, UIViewController *vc, BOOL animated, id completion) {
-    if (animated) FZSnappyBurst();
+    if (animated && snappy()) {
+        if (keepsAnimation(vc)) FZSnappyBurst(); else animated = NO;
+    }
     ((void (*)(id, SEL, id, BOOL, id))fz_origPresent)(self, _cmd, vc, animated, completion);
 }
 static void fz_dismiss(UIViewController *self, SEL _cmd, BOOL animated, id completion) {
-    if (animated) FZSnappyBurst();
+    if (animated && snappy()) {
+        UIViewController *leaving = self.presentedViewController ?: self;
+        if (keepsAnimation(leaving)) FZSnappyBurst(); else animated = NO;
+    }
     ((void (*)(id, SEL, BOOL, id))fz_origDismiss)(self, _cmd, animated, completion);
 }
 static void fz_push(UINavigationController *self, SEL _cmd, UIViewController *vc, BOOL animated) {
-    if (animated) FZSnappyBurst();
+    if (snappy()) animated = NO;
     ((void (*)(id, SEL, id, BOOL))fz_origPush)(self, _cmd, vc, animated);
 }
 static UIViewController *fz_pop(UINavigationController *self, SEL _cmd, BOOL animated) {
-    if (animated) FZSnappyBurst();
+    if (snappy()) animated = NO;
     return ((UIViewController *(*)(id, SEL, BOOL))fz_origPop)(self, _cmd, animated);
 }
 static NSArray *fz_popToRoot(UINavigationController *self, SEL _cmd, BOOL animated) {
-    if (animated) FZSnappyBurst();
+    if (snappy()) animated = NO;
     return ((NSArray *(*)(id, SEL, BOOL))fz_origPopToRoot)(self, _cmd, animated);
 }
 // SwiftUI's NavigationStack sets its whole stack on every push and pop.
 static void fz_setVCs(UINavigationController *self, SEL _cmd, NSArray *controllers, BOOL animated) {
-    if (animated) FZSnappyBurst();
+    if (snappy()) animated = NO;
     ((void (*)(id, SEL, id, BOOL))fz_origSetVCs)(self, _cmd, controllers, animated);
 }
 
+// UIKit's menus open and close inside UIContextMenuInteraction, not through presenting.
+static IMP fz_origMenuBegin, fz_origMenuDismiss, fz_origMenuEnded;
+static void fz_menuBegin(id self, SEL _cmd, id configuration) {
+    FZSnappyBurst();
+    ((void (*)(id, SEL, id))fz_origMenuBegin)(self, _cmd, configuration);
+}
+static void fz_menuDismiss(id self, SEL _cmd) {
+    FZSnappyBurst();
+    ((void (*)(id, SEL))fz_origMenuDismiss)(self, _cmd);
+}
+static void fz_menuEnded(id self, SEL _cmd, id interaction, id presentation, NSUInteger reason) {
+    FZSnappyBurst();
+    ((void (*)(id, SEL, id, id, NSUInteger))fz_origMenuEnded)(self, _cmd, interaction, presentation, reason);
+}
+
 void FZInstallSnappy(void) {
+    FZHookInstanceMethod(UIContextMenuInteraction.class, NSSelectorFromString(@"_willBeginWithConfiguration:"), "v@:@", (IMP)fz_menuBegin, &fz_origMenuBegin, "snappy.menuBegin");
+    FZHookInstanceMethod(UIContextMenuInteraction.class, @selector(dismissMenu), "v@:", (IMP)fz_menuDismiss, &fz_origMenuDismiss, "snappy.menuDismiss");
+    FZHookInstanceMethod(UIContextMenuInteraction.class, NSSelectorFromString(@"_clickPresentationInteractionEnded:forPresentation:reason:"), "v@:@@Q", (IMP)fz_menuEnded, &fz_origMenuEnded, "snappy.menuEnded");
     // Menus, sheets and the player are presented; pages are pushed (or set, by SwiftUI).
     FZHookInstanceMethod(UIViewController.class, @selector(presentViewController:animated:completion:), "v@:@B@?", (IMP)fz_present, &fz_origPresent, "snappy.present");
     FZHookInstanceMethod(UIViewController.class, @selector(dismissViewControllerAnimated:completion:), "v@:B@?", (IMP)fz_dismiss, &fz_origDismiss, "snappy.dismiss");
@@ -86,5 +122,5 @@ void FZInstallSnappy(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
                                                     usingBlock:^(NSNotification *n) { if (sBursts == 0) setSpeed(1); }];
     }
-    FZLog("snappy: %@ (transitions only)", [[FZSettings defaults] boolForKey:FZKeySnappy] ? @"on" : @"off");
+    FZLog("snappy: %@ (pages and sheets unanimated, menus sped up)", [[FZSettings defaults] boolForKey:FZKeySnappy] ? @"on" : @"off");
 }
