@@ -898,11 +898,11 @@ static NSString *string(id value) {
     // The button's choice (Redesigned pages → Album): Download, + or Love, each the item of NaviMus's own ⋯ menu.
     NSInteger button = albumButton();
     NSArray *labels = button == 1 ? @[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"]
-                    : button == 2 ? @[@"Love", @"Unlove", @"Favorite", @"Unfavorite", @"Add to Favorites", @"Remove from Favorites"]
+                    : button == 2 ? @[@"Love", @"Unlove", @"Favorite", @"Unfavorite", @"Add to Favorites", @"Remove from Favorites", @"Favourite", @"Unfavourite", @"Add to Favourites", @"Remove from Favourites"]
                     : @[@"Download", @"Download Album", @"Download All", @"Remove Download", @"Remove Downloads", @"Delete Download"];
     FZLog("redesign album: button %@", labels.firstObject);
     if (button == 0 && FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Download", @"Downloaded", @"Remove Download"])) return;
-    if (button == 2 && FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Love", @"Unlove", @"Favorite", @"Unfavorite"])) return;
+    if (button == 2 && FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Love", @"Unlove", @"Favorite", @"Unfavorite", @"Favourite", @"Unfavourite"])) return;
     __weak typeof(self) weakSelf = self;
     FZRPerformMenuActionUnseen(window, more, labels, ^(BOOL ok) {
         if (ok || !weakSelf) return;

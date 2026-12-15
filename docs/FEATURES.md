@@ -739,3 +739,13 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
     the tokenizer), shown with ⋯ → Lyrics → Pronunciation.
   - Not ported: Spicy Lyrics and Deezer (each needs your own key or cookie), Genius (untimed; Frozio shows timed lyrics
     only), the Korean/Japanese catalogs (Bugs, Genie, ALSong, PetitLyrics), the paid AI translators.
+
+## Build 103: tab order, no artist ">", button choices, translators (`fix/player-cover-right-song`, 2026-12-16)
+
+- **Grey screen fix**: after a menu or sheet closes, a page appears or the app comes back, a window left dimmed with nothing over it is undimmed (log: "snappy: undimmed"). The playing bars never dim.
+- **Frozio's settings** close only with Done (pulling down past the top no longer closes them).
+- **Tab order** (Settings → Appearance → Tab order): drag to reorder NaviMus's tabs; "NaviMus's order" resets. Key `fz.tabs.order` (titles). Tested on the phone: Search before Settings, each tab opens its own page.
+- **No ">"** on NaviMus's artist rows (any row showing `ArtistRowView`: Library → Artists, Favorite Artists, searches) or beside the name on an artist page (name re-centred). Rows and name stay tappable. Tested on the phone.
+- **Button choice**: player "Button beside the title" and mini player "Button beside play": + / Download / Love (heart fills once loved); album "That button" beside Play: Download (default) / + / Love. The artist page keeps NaviMus's heart. NaviMus's album menu says "Favourite" (British), covered.
+- **Translation** (Settings → Lyrics): Translate lyrics (off by default), Translator (Google; On this iPhone = Google ML Kit offline from FrozenMusic, built in CI as FrozioMLTranslate.framework; Apple Translate on iOS 18+, greyed out below), Translate into (all 133 Google languages, searchable), Offline languages (download/delete). Google falls back to offline when there's no internet. Tested on the phone: Google into German.
+- **CI**: Mac fallback goes to macos-15 (Intel runners timed out installing Homebrew tools); dependency install limited to 10 min.
