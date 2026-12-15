@@ -8,6 +8,13 @@ static NSString *const kByISRC = @"https://lrc.red/s/%@.ttml";
 static const NSInteger kLengthSlack = 4;
 
 // The best of what the search found: word timing wins over line timing, then the closest length.
+static NSString *firstString(NSDictionary *found, NSArray<NSString *> *keys) {
+    for (NSString *key in keys) if ([found[key] isKindOfClass:NSString.class] && [found[key] length]) return found[key];
+    return nil;
+}
+static NSString *foundTitle(NSDictionary *found) { return firstString(found, @[@"track_name", @"trackName", @"track", @"title", @"song", @"name"]); }
+static NSString *foundArtist(NSDictionary *found) { return firstString(found, @[@"artist_name", @"artistName", @"artist", @"artists"]); }
+
 static NSDictionary *bestOf(id results, NSInteger seconds) {
     NSDictionary *best = nil;
     BOOL bestWordTimed = NO;
@@ -63,6 +70,10 @@ static void search(SGLyricsQuery *query, void (^done)(SGLyricsResult *result)) {
         }
         SGLyricsGetText([NSURL URLWithString:found[@"lyricsUrl"]], ^(NSString *ttml) {
             SGLyricsResult *result = resultFor(ttml, [found[@"timing_type"] isEqual:@"word"]);
+            result.title = foundTitle(found);
+            result.artist = foundArtist(found);
+            result.seconds = SGLyricsNumber(found[@"duration"]);
+            if (!result.title) SGLog(@"binilyrics: its answer names no title (keys %@)", [found.allKeys componentsJoinedByString:@","]);
             if (!result) SGLog(@"binilyrics: %@ gave nothing the page could show", found[@"lyricsUrl"]);
             else SGLog(@"binilyrics: %@ by %@ has %lu %@ lines", query.title, query.artist,
                        (unsigned long)result.karaokeLines.count, result.wordTimed ? @"word timed" : @"line timed");

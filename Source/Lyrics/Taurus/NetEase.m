@@ -118,6 +118,9 @@ SGLyricsAsk SGNetEaseAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *
         SGLyricsResult *result = [SGLyricsResult new];
         result.wordTimed = result.synced = YES;
         result.karaokeLines = lines;
+        // Only recordings with the track's title and artist are tried (below).
+        result.title = query.title;
+        result.artist = query.artist;
         done(result);
     };
     NSString *lead = [query.artist componentsSeparatedByString:@" feat"].firstObject.lowercaseString;
@@ -132,6 +135,8 @@ SGLyricsAsk SGNetEaseAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *
         NSMutableArray<NSDictionary *> *fitting = [NSMutableArray array];
         for (NSDictionary *song in [songs isKindOfClass:NSArray.class] ? songs : @[]) {
             if (![song isKindOfClass:NSDictionary.class] || labs(SGLyricsNumber(song[@"duration"]) / 1000 - seconds) > kLengthSlack) continue;
+            // Frozio: another song by the same artist of about the same length was taken (wrong lyrics).
+            if (!SGLyricsSameTitle(song[@"name"], title)) continue;
             id artists = song[@"artists"];
             for (NSDictionary *credited in [artists isKindOfClass:NSArray.class] ? artists : @[]) {
                 NSString *name = [credited isKindOfClass:NSDictionary.class] && [credited[@"name"] isKindOfClass:NSString.class] ? [credited[@"name"] lowercaseString] : nil;

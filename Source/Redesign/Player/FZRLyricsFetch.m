@@ -2,6 +2,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import "Redesign/Player/FZRLyricsFetch.h"
 #import "Redesign/Data/FZServer.h"
+#import "Redesign/Player/FZRQueue.h"
 #import "Settings/Kit/FZKitCore.h"
 #import "Prefs/FZSettings.h"
 #import "Lyrics/Taurus/TLShim.h"
@@ -147,7 +148,27 @@ static void askServer(NSString *songID, void (^done)(FZSyncedLyrics *)) {
     });
 }
 
-static void askTaurus(NSString *key, NSString *songID, NSDictionary *info, void (^done)(FZSyncedLyrics *)) {
+// Right lyrics or none (the user, build 97: "either no lyrics at all or right ones"). Every source's answer must name
+// the playing song: its title (accents, brackets and "feat." aside), its artist, a length within 4 s, and no timed line
+// after the song ends. Sources that say nothing of what they matched are turned down. nil when it is the song.
+static NSString *wrongSong(SGLyricsResult *result, NSString *title, NSString *artist, NSInteger seconds) {
+    if (!result.title.length) return @"it doesn't say which song it is";
+    if (!SGLyricsSameTitle(result.title, title)) return [NSString stringWithFormat:@"it is \"%@\", not \"%@\"", result.title, title];
+    if (result.artist.length && artist.length && !SGLyricsSameArtist(result.artist, artist) && !SGLyricsSameArtist(artist, result.artist))
+        return [NSString stringWithFormat:@"it is by %@, not %@", result.artist, artist];
+    if (seconds > 0 && result.seconds > 0 && labs(result.seconds - seconds) > 4)
+        return [NSString stringWithFormat:@"its recording is %lds, the song %lds", (long)result.seconds, (long)seconds];
+    if (seconds > 0) {
+        NSInteger last = 0;
+        for (NSUInteger i = 0; i < MIN(result.starts.count, result.texts.count); i++)
+            if (result.texts[i].length && ![result.texts[i] isEqualToString:@"♪"]) last = MAX(last, result.starts[i].integerValue);
+        for (SGKaraokeLine *line in result.karaokeLines) last = MAX(last, line.start);
+        if (last > (seconds + 2) * 1000) return [NSString stringWithFormat:@"a line at %lds, after the song's end at %lds", (long)(last / 1000), (long)seconds];
+    }
+    return nil;
+}
+
+static void askTaurus(NSString *key, NSString *songID, NSDictionary *info, NSDictionary *songInfo, void (^done)(FZSyncedLyrics *)) {
     SGLyricsAsk ask = taurusAsks()[key];
     NSString *title = info[MPMediaItemPropertyTitle], *artist = info[MPMediaItemPropertyArtist];
     if (!ask || !title.length) { done(nil); return; }
@@ -158,9 +179,13 @@ static void askTaurus(NSString *key, NSString *songID, NSDictionary *info, void 
     query.album = info[MPMediaItemPropertyAlbumTitle];
     query.seconds = (NSInteger)llround([info[MPMediaItemPropertyPlaybackDuration] doubleValue]);
     TLNoteSong(songID, query.title, query.artist, query.album, query.seconds);
+    NSString *songTitle = songInfo[MPMediaItemPropertyTitle] ?: title, *songArtist = songInfo[MPMediaItemPropertyArtist] ?: artist;
+    NSInteger songSeconds = (NSInteger)llround([songInfo[MPMediaItemPropertyPlaybackDuration] doubleValue]);
     @try {
         ask(query, ^(SGLyricsResult *result) {
-            FZSyncedLyrics *lyrics = lyricsFromResult(result, songID, key);
+            NSString *wrong = result ? wrongSong(result, songTitle, songArtist, songSeconds) : nil;
+            if (wrong) FZLog("lyrics: %@ answer turned down: %@", key, wrong);
+            FZSyncedLyrics *lyrics = wrong ? nil : lyricsFromResult(result, songID, key);
             dispatch_async(dispatch_get_main_queue(), ^{ done(lyrics); });
         });
     } @catch (NSException *e) {
@@ -197,34 +222,64 @@ static NSDictionary *relaxedInfo(NSDictionary *info, NSUInteger level) {
     if ([title isKindOfClass:NSString.class]) relaxed[MPMediaItemPropertyTitle] = plainTitle(title);
     if ([artist isKindOfClass:NSString.class]) relaxed[MPMediaItemPropertyArtist] = leadArtist(artist);
     [relaxed removeObjectForKey:MPMediaItemPropertyAlbumTitle];
-    if (level >= 2) [relaxed removeObjectForKey:MPMediaItemPropertyPlaybackDuration];
     return relaxed;
 }
 
 // Automatic: the server, then taurus's sources one after another until one has timed lines.
-static void askInTurn(NSArray<NSString *> *keys, NSUInteger index, NSString *songID, NSDictionary *info,
+static void askInTurn(NSArray<NSString *> *keys, NSUInteger index, NSString *songID, NSDictionary *info, NSDictionary *songInfo,
                       void (^done)(FZSyncedLyrics *, NSString *)) {
     if (index >= keys.count) { done(nil, @"nowhere"); return; }
     NSString *key = keys[index];
     void (^next)(FZSyncedLyrics *) = ^(FZSyncedLyrics *lyrics) {
         if (lyrics) done(lyrics, key);
-        else askInTurn(keys, index + 1, songID, info, done);
+        else askInTurn(keys, index + 1, songID, info, songInfo, done);
     };
     if ([key isEqualToString:@"server"]) askServer(songID, next);
-    else askTaurus(key, songID, info, next);
+    else askTaurus(key, songID, info, songInfo, next);
 }
 
-static void runPasses(NSArray<NSArray *> *passes, NSUInteger pass, NSString *songID, void (^finish)(FZSyncedLyrics *, NSString *)) {
+static void runPasses(NSArray<NSArray *> *passes, NSUInteger pass, NSString *songID, NSDictionary *songInfo, void (^finish)(FZSyncedLyrics *, NSString *)) {
     if (pass >= passes.count) { finish(nil, @"nowhere"); return; }
-    askInTurn(passes[pass][0], 0, songID, passes[pass][1], ^(FZSyncedLyrics *lyrics, NSString *from) {
+    askInTurn(passes[pass][0], 0, songID, passes[pass][1], songInfo, ^(FZSyncedLyrics *lyrics, NSString *from) {
         if (lyrics) finish(lyrics, pass ? [NSString stringWithFormat:@"%@ (pass %lu)", from, (unsigned long)pass + 1] : from);
-        else runPasses(passes, pass + 1, songID, finish);
+        else runPasses(passes, pass + 1, songID, songInfo, finish);
     });
+}
+
+// The info searched with must be the song's own: Now Playing's info names its song, and info for another song (one
+// left over from before a skip) would fetch that song's lyrics and keep them for this one. Then it is taken from
+// NaviMus's queue, where the song is listed with its title, artist and length; nil when it is nowhere.
+static NSDictionary *infoForSong(NSString *songID, NSDictionary *info) {
+    id named = info[MPNowPlayingInfoPropertyExternalContentIdentifier];
+    if (![named isKindOfClass:NSString.class] || [named isEqualToString:songID]) return info;
+    NSDictionary *queue = FZRNaviMusQueue();
+    NSMutableArray *entries = [NSMutableArray array];
+    if ([queue[@"current"] isKindOfClass:NSDictionary.class]) [entries addObject:queue[@"current"]];
+    for (NSString *list in @[@"next", @"context", @"autoplay", @"history"])
+        if ([queue[list] isKindOfClass:NSArray.class]) [entries addObjectsFromArray:queue[list]];
+    for (NSDictionary *entry in entries) {
+        if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"id"] isEqual:songID] || ![entry[@"title"] isKindOfClass:NSString.class]) continue;
+        NSMutableDictionary *own = [NSMutableDictionary dictionaryWithObject:entry[@"title"] forKey:MPMediaItemPropertyTitle];
+        if ([entry[@"artist"] isKindOfClass:NSString.class]) own[MPMediaItemPropertyArtist] = entry[@"artist"];
+        if ([entry[@"album"] isKindOfClass:NSString.class]) own[MPMediaItemPropertyAlbumTitle] = entry[@"album"];
+        if ([entry[@"duration"] respondsToSelector:@selector(doubleValue)]) own[MPMediaItemPropertyPlaybackDuration] = @([entry[@"duration"] doubleValue]);
+        own[MPNowPlayingInfoPropertyExternalContentIdentifier] = songID;
+        return own;
+    }
+    return nil;
 }
 
 void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZSyncedLyrics *)) {
     FZSyncedLyrics *known = FZRKnownLyrics(songID);
     if (known || !songID.length) { completion(known); return; }
+    NSDictionary *own = infoForSong(songID, info);
+    if (!own) {
+        // Not searched, and not noted as missing: asked again once the song's info is there.
+        FZLog("lyrics: info given for %@ is another song's (%@), not searched", songID, info[MPMediaItemPropertyTitle]);
+        completion(nil);
+        return;
+    }
+    info = own;
     NSString *source = FZRLyricsSourceForSong(songID), *ck = cacheKey(songID);
     if ([sMissing containsObject:ck] || [source isEqualToString:FZRLyricsImported] || [source isEqualToString:@"navimus"]) {
         completion(nil);
@@ -260,10 +315,8 @@ void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZS
     if (online.count) {
         NSDictionary *plain = relaxedInfo(info ?: @{}, 1);
         if (![plain isEqualToDictionary:info ?: @{}]) [passes addObject:@[online, plain]];
-        // Without the length only where a source can search without one.
-        NSMutableArray *lengthless = [online mutableCopy];
-        [lengthless removeObjectsInArray:@[@"netease", @"kugou"]];
-        if (lengthless.count) [passes addObject:@[lengthless, relaxedInfo(info ?: @{}, 2)]];
+        // No pass without the length: lines timed to a recording of another length are out of step with this one
+        // (the user, build 97: lyfëstyle [V1]'s songs "dont fully work").
     }
-    runPasses(passes, 0, songID, finish);
+    runPasses(passes, 0, songID, info ?: @{}, finish);
 }

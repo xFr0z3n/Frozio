@@ -44,6 +44,9 @@ SGLyricsAsk SGUnisonAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *r
             return;
         }
         SGLyricsResult *result = [SGLyricsResult new];
+        if ([data[@"song"] isKindOfClass:NSString.class]) result.title = data[@"song"];
+        if ([data[@"artist"] isKindOfClass:NSString.class]) result.artist = data[@"artist"];
+        result.seconds = length;
         result.synced = YES;
         result.wordTimed = [data[@"syncType"] isEqual:@"richsync"];
         result.karaokeLines = lines;

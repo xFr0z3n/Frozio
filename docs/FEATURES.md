@@ -648,3 +648,20 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
   the card from accessibility changed nothing; taken out). Debug `fzr ax` now skips what VoiceOver skips.
 - Heartlock (A DANGEROUS LYFE [V1]): LRCLIB has its synced lines; found on the second pass (without the album) after
   about 6 s. Musixmatch has lyrics it may not show.
+
+## Build 98: lyrics right or none (`fix/lyrics-right-or-none`, PR #76, 2026-12-15)
+
+The user: wrong lyrics on lyfëstyle [V1] (Unreleased), "either no lyrics at all or right ones", for every song.
+- Every online source's answer must name the playing song (`wrongSong` in FZRLyricsFetch.m): the same title
+  (`SGLyricsSameTitle`: accents, case, punctuation, "(…)"/"[…]", "feat. …" and " - …" tails aside, so "dont tëll" is
+  "Dont tell"), the same artist, a recording length within 4 s, and no timed line after the song's end. An answer
+  that doesn't say which song it is is turned down. The log says why ("lyrics: lrclib answer turned down: …").
+- Each source now says what it matched: LRCLIB (trackName, artistName, duration), BiniLyrics (whichever title/artist
+  keys its answer has), Unison (song, artist, duration), Musixmatch (its matcher's track, as before); NetEase, QQ Music
+  and KuGou already take only recordings with the track's title (NetEase went by artist and length only: another song
+  by the same artist of about the same length could be taken; it now checks the title too).
+- LRCLIB's search answers with other songs too; only records of this song by this artist are picked from.
+- The last pass, without the length, is gone: lines timed to a recording of another length are out of step.
+- A search is only made with the song's own info: Now Playing's if it names the song, else NaviMus's queue entry for
+  it; otherwise not searched (and not noted as missing).
+- Checked on the phone: all 10 songs of lyfëstyle [V1] (LRCLIB, this song's record each; dont tëll in step), Eaters.
