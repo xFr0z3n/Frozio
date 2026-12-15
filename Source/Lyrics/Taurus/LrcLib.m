@@ -80,7 +80,19 @@ SGLyricsResult *SGLyricsLRCResult(NSString *lrc) {
     return result;
 }
 
+static SGLyricsResult *recordResult(NSDictionary *record);
+// Frozio: what the record is, for the check that it is the track's song.
 static SGLyricsResult *resultFrom(NSDictionary *record) {
+    SGLyricsResult *result = recordResult(record);
+    if (!result) return nil;
+    if ([record[@"trackName"] isKindOfClass:NSString.class]) result.title = record[@"trackName"];
+    if ([record[@"artistName"] isKindOfClass:NSString.class]) result.artist = record[@"artistName"];
+    if ([record[@"albumName"] isKindOfClass:NSString.class]) result.album = record[@"albumName"];
+    result.seconds = SGLyricsNumber(record[@"duration"]);
+    return result;
+}
+
+static SGLyricsResult *recordResult(NSDictionary *record) {
     if (![record isKindOfClass:NSDictionary.class]) return nil;
     SGLyricsResult *result = [SGLyricsResult new];
     result.instrumental = [record[@"instrumental"] boolValue];
@@ -120,10 +132,12 @@ static BOOL betterRecord(NSDictionary *record, NSDictionary *best, NSInteger sec
     return [text isKindOfClass:NSString.class] && [text length] > [wasText length];
 }
 
-static NSDictionary *bestOf(id found, NSInteger seconds) {
+static NSDictionary *bestOf(id found, NSInteger seconds, SGLyricsQuery *query) {
     NSDictionary *best = nil;
     for (NSDictionary *record in [found isKindOfClass:NSArray.class] ? found : @[]) {
         if (![record isKindOfClass:NSDictionary.class]) continue;
+        // Frozio: the search answers with other songs too; only this one's records count.
+        if (!SGLyricsSameTitle(record[@"trackName"], query.title) || !SGLyricsSameArtist(record[@"artistName"], query.artist)) continue;
         NSInteger length = SGLyricsNumber(record[@"duration"]);
         if (seconds > 0 && length > 0 && labs(length - seconds) > kLengthSlack) continue;
         if (betterRecord(record, best, seconds)) best = record;
@@ -145,7 +159,7 @@ SGLyricsAsk SGLrcLibAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *r
 
     void (^bySearch)(void) = ^{
         SGLyricsGetJSON(SGLyricsURL(kSearch, search), headers(), ^(id found) {
-            NSDictionary *record = bestOf(found, query.seconds);
+            NSDictionary *record = bestOf(found, query.seconds, query);
             SGLyricsResult *result = resultFrom(record);
             SGLog(@"lrclib: search for %@ by %@ gave %@", query.title, query.artist,
                   !result ? @"nothing" : result.instrumental ? @"an instrumental"

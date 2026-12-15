@@ -30,8 +30,28 @@ NSString *SGLyricsLeadArtist(NSString *artist) {
     return featuring.location == NSNotFound ? artist : [artist substringToIndex:featuring.location];
 }
 
+static NSString *folded(NSString *text) {
+    if (![text isKindOfClass:NSString.class]) return @"";
+    return [text stringByFoldingWithOptions:NSDiacriticInsensitiveSearch | NSCaseInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
+}
+
+static NSString *titleCore(NSString *title) {
+    NSString *s = folded(title);
+    s = [s stringByReplacingOccurrencesOfString:@"\\s*[\\(\\[][^\\)\\]]*[\\)\\]]" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, s.length)];
+    s = [s stringByReplacingOccurrencesOfString:@"\\s+(feat\\.?|ft\\.?|featuring|with)\\s.*$" withString:@"" options:NSRegularExpressionSearch | NSCaseInsensitiveSearch range:NSMakeRange(0, s.length)];
+    s = [s stringByReplacingOccurrencesOfString:@"\\s+-\\s+.*$" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, s.length)];
+    return SGLyricsMatchKey(s);
+}
+
+BOOL SGLyricsSameTitle(NSString *a, NSString *b) {
+    NSString *coreA = titleCore(a), *coreB = titleCore(b);
+    if (coreA.length && [coreA isEqualToString:coreB]) return YES;
+    NSString *fullA = SGLyricsMatchKey(folded(a)), *fullB = SGLyricsMatchKey(folded(b));
+    return fullA.length && [fullA isEqualToString:fullB];
+}
+
 BOOL SGLyricsSameArtist(NSString *credited, NSString *artist) {
-    NSString *name = SGLyricsMatchKey(credited), *lead = SGLyricsMatchKey(SGLyricsLeadArtist(artist));
+    NSString *name = SGLyricsMatchKey(folded(credited)), *lead = SGLyricsMatchKey(folded(SGLyricsLeadArtist(artist)));
     return name.length && lead.length && ([name containsString:lead] || [lead containsString:name]);
 }
 
@@ -94,6 +114,9 @@ SGLyricsAsk SGQQMusicAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *
             NSString *lrc = decoded ? [[NSString alloc] initWithData:decoded encoding:NSUTF8StringEncoding] : nil;
             SGLyricsResult *result = SGLyricsLRCResult(lrc);
             SGLog(@"qqmusic: song %@ gave %lu timed lines", song, (unsigned long)result.karaokeLines.count);
+            // Its pick has the track's title and artist (checked above).
+            result.title = query.title;
+            result.artist = query.artist;
             done(result);
         });
     });

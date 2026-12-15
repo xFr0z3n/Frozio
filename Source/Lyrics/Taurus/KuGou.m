@@ -106,6 +106,9 @@ SGLyricsAsk SGKuGouAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *re
             SGLyricsPageLines(lines, &starts, &texts);
             result.starts = starts;
             result.texts = texts;
+            // Its pick has the track's title and singer (checked above).
+            result.title = query.title;
+            result.artist = query.artist;
             done(result);
         });
     });
