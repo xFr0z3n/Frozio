@@ -1062,7 +1062,7 @@ UIViewController *FZRRedesignOptionsPage(void) {
     FZModRow *circleOthers = FZWithSymbol(FZSwitchRow(@"Circles behind other bar buttons", @"NaviMus's sort, filter and other buttons beside ⋯.", FZRKeyCircleOthers), @"circle.grid.2x1");
     FZModRow *circleActions = FZWithSymbol(FZSwitchRow(@"Circles behind shuffle and download", nil, FZRKeyCircleActions), @"circle.dashed");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle button", nil, FZRKeyAlbumShuffle), @"shuffle");
-    FZModRow *download = FZWithSymbol(FZSwitchRow(@"Download button", @"In place of chroma.pw's +.", FZRKeyAlbumDownload), @"arrow.down.circle");
+    FZModRow *download = FZWithSymbol(FZSwitchRow(@"Download button", @"In place of + (Add to playlist).", FZRKeyAlbumDownload), @"arrow.down.circle");
     FZModRow *meta = FZWithSymbol(FZSwitchRow(@"Genre, type and year", nil, FZRKeyAlbumMeta), @"text.alignleft");
     FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Redesigned playlists", @"Frozio's playlist page: a big cover, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
     FZModRow *barWhite = FZWithSymbol(FZSwitchRow(@"White bar buttons", @"Off keeps NaviMus's tint.", FZRKeyBarWhite), @"paintbrush");

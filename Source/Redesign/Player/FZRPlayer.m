@@ -2137,18 +2137,18 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *miniPrevious = FZWithSymbol(FZOptionRow(@"Previous", nil, @"fz.redesign.mini.previous"), @"backward");
     FZModRow *miniNext = FZWithSymbol(FZSwitchRow(@"Next", nil, @"fz.redesign.mini.next"), @"forward");
     FZModRow *miniAirPlay = FZWithSymbol(FZOptionRow(@"AirPlay", nil, @"fz.redesign.mini.airplay"), @"airplayaudio");
-    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play, as spoti.pw's.", @"fz.redesign.mini.download"), @"plus.circle");
+    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play.", @"fz.redesign.mini.download"), @"plus.circle");
     FZModRow *miniDownloadInstead = FZWithSymbol(FZHideRow(@"Download instead of +", nil, FZRKeyMiniDownloadInstead), @"arrow.down.circle");
     FZModRow *miniProgress = FZWithSymbol(FZSwitchRow(@"Progress line", nil, @"fz.redesign.mini.progress"), @"minus");
     FZModRow *miniRound = FZWithSymbol(FZSwitchRow(@"Round cover", nil, @"fz.redesign.mini.roundArtwork"), @"circle");
     FZModRow *miniSwipe = FZWithSymbol(FZSwitchRow(@"Swipe to change song", nil, @"fz.redesign.mini.swipe"), @"hand.draw");
 
     FZModRow *context = FZWithSymbol(FZSwitchRow(@"Album name at the top", nil, FZRKeyPlayerContext), @"text.alignleft");
-    FZModRow *background = FZWithSymbol(FZChoiceRow(@"Background", @"chroma.pw's is Fluid artwork.", FZRKeyPlayerBackground, @[@"Fluid artwork", @"Blurred cover", @"Colours", @"Cover"], 0), @"photo");
+    FZModRow *background = FZWithSymbol(FZChoiceRow(@"Background", @"What's behind the player.", FZRKeyPlayerBackground, @[@"Fluid artwork", @"Blurred cover", @"Colours", @"Cover"], 0), @"photo");
     FZModRow *fluidLook = FZWithSymbol(FZPageRow(@"Fluid artwork", ^UIViewController *{ return FZRFluidOptionsPage(); }), @"drop");
     fluidLook.subtitle = @"Preset, speed, warp, grain, blur, saturation, brightness.";
-    FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"chroma.pw has the sleep timer there.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
-    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of spoti.pw's + (Add to Playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
+    FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"The button after next.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
+    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of + (Add to playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle", nil, FZRKeyPlayerShuffle), @"shuffle");
     FZModRow *repeat = FZWithSymbol(FZSwitchRow(@"Repeat", nil, FZRKeyPlayerRepeat), @"repeat");
     FZModRow *times = FZWithSymbol(FZSwitchRow(@"Elapsed and remaining", nil, FZRKeyPlayerTimes), @"clock");
@@ -2158,7 +2158,7 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *queue = FZWithSymbol(FZSwitchRow(@"Queue", @"NaviMus's queue, in this player.", FZRKeyPlayerQueue), @"list.bullet");
     FZModRow *more = FZWithSymbol(FZSwitchRow(@"⋯ menu", nil, FZRKeyPlayerMore), @"ellipsis.circle");
     FZModRow *shrink = FZWithSymbol(FZSwitchRow(@"Smaller cover while paused", nil, FZRKeyPlayerShrink), @"arrow.down.right.and.arrow.up.left");
-    FZModRow *explicitBadge = FZWithSymbol(FZSwitchRow(@"E for explicit songs", @"Before the artist, in the player and on album and playlist pages, as spoti.pw shows it.", FZRKeyExplicitBadge), @"e.square.fill");
+    FZModRow *explicitBadge = FZWithSymbol(FZSwitchRow(@"E for explicit songs", @"Before the artist, in the player and on album and playlist pages.", FZRKeyExplicitBadge), @"e.square.fill");
     FZModRow *thermal = FZWithSymbol(FZSwitchRow(@"Slow down when the phone is warm", @"Fluid artwork and the Visualizer draw less often when the phone gets warm, and stop when it's hot. Off keeps them at full speed.", FZRKeyThermal), @"thermometer.medium");
     FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", kAnimatedFullScreenKey), @"arrow.up.left.and.arrow.down.right");
     return @[

@@ -31,6 +31,10 @@ UIView *FZSectionHeader(UITableView *table, NSString *title);
 UIView *FZSectionFooter(UITableView *table, NSString *text);
 CGFloat FZSectionFooterHeight(UITableView *table, NSString *text);
 UITableViewCell *FZDequeueCell(UITableView *table, NSString *identifier);
+/// An inset grouped card's corners from the row's place in its section: UIKit left them stale (a section's first row
+/// rounded below, its last rounded above, device build 91). From willDisplayCell, and after rows come and go.
+void FZRoundCardCell(UITableView *table, UITableViewCell *cell, NSIndexPath *path);
+void FZRoundVisibleCards(UITableView *table);
 
 void FZOpenURL(NSString *url);
 extern NSString *const FZRepoURL;
