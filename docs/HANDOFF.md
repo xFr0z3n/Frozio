@@ -1,6 +1,6 @@
 # HANDOFF: where Frozio stands (2026-12-15)
 
-**Latest (2026-12-15): build 85 from `fix/device-84`, see the last entry of FEATURES.md.** NaviMus 1.6.2 (178). The user installs builds themselves; the phone's log and crash file can be copied with `xcrun devicectl device copy from … --domain-identifier app.meerkat3848.sunstone3531 --source Documents/Frozio/frozio.log`. Open: on-device check of build 85 (playlist Edit step-aside, player transition, Deezer E, animated covers manager); what the user means by "taurus 2" improvements.
+**Latest (2026-12-15): build 87 from `fix/edit-crash-transition`, see the last entry of FEATURES.md.** NaviMus 1.6.2 (178). Playlist Edit crash found (mask on NaviMus's content band) and fixed; player transition rebuilt with a clip view (the mask's animations were cut after 60 ms). Open: what the user means by "taurus 2" improvements; `fzr` can't see Frozio's settings window.
 
 
 Read this first in a new session, then `REDESIGN_PLAN.md`, `FEATURES.md` (newest entries at the bottom), `DECISIONS.md` and `LICENSES.md`.
