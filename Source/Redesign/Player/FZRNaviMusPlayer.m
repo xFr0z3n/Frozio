@@ -564,36 +564,46 @@ static void runPlayerAction(UITabBarController *tabs, UIView *frozioBar, NSArray
 
 #pragma mark - menus
 
-static IMP fz_origMenuWillAppear, fz_origMenuDidDisappear;
+static IMP fz_origMenuWillAppear;
+static __weak UIViewController *sMenu;
 
 static BOOL isMenu(UIViewController *vc) {
     return [NSStringFromClass(vc.class) rangeOfString:@"ContextMenu"].location != NSNotFound;
+}
+
+// UIKit doesn't send a context menu's controller viewDidDisappear (device, build 88: the band stayed unmasked after
+// the first menu, and the tab bar lost its backdrop): whether the menu is still on screen is looked at instead.
+static void watchMenu(void) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIViewController *menu = sMenu;
+        if (menu.view.window && !menu.isBeingDismissed) { watchMenu(); return; }
+        sMenu = nil;
+        // What the menu chose (Edit) has started by then; edit mode hides the tab bar and keeps the band unmasked.
+        sHoldUntil = CACurrentMediaTime() + 1.0;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UITabBarController *tabs = FZRPlayerTabs();
+            if (!tabs || sMenu) return;
+            [tabs.view setNeedsLayout];
+            if (FZRPlayerActive() && FZNowPlayingInfo()) FZRSetNaviMusMiniHidden(tabs, YES);
+        });
+    });
 }
 
 static void fz_menuWillAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     ((void (*)(id, SEL, BOOL))fz_origMenuWillAppear)(self, _cmd, animated);
     // Not for a menu Frozio opens unseen to pick from it (it's hidden by then): nothing changes on screen there.
     if (!isMenu(self) || self.view.alpha < 0.01) return;
+    BOOL watching = sMenu != nil;
+    sMenu = self;
     sHoldUntil = DBL_MAX;
     UITabBarController *tabs = FZRPlayerTabs();
     if (tabs && sHiddenBands.count) {
         FZLog("player: a menu is up: NaviMus's band unmasked until it's gone");
         FZRSetNaviMusMiniHidden(tabs, NO);
     }
-}
-
-static void fz_menuDidDisappear(UIViewController *self, SEL _cmd, BOOL animated) {
-    ((void (*)(id, SEL, BOOL))fz_origMenuDidDisappear)(self, _cmd, animated);
-    if (!isMenu(self) || sHoldUntil != DBL_MAX) return;
-    // What the menu chose (Edit) has started by then; edit mode hides the tab bar and keeps the band unmasked.
-    sHoldUntil = CACurrentMediaTime() + 1.0;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UITabBarController *tabs = FZRPlayerTabs();
-        if (tabs) [tabs.view setNeedsLayout];
-    });
+    if (!watching) watchMenu();
 }
 
 void FZRInstallMenuGuard(void) {
     FZHookInstanceMethod(UIViewController.class, @selector(viewWillAppear:), "v@:B", (IMP)fz_menuWillAppear, &fz_origMenuWillAppear, "redesign.player.menuAppear");
-    FZHookInstanceMethod(UIViewController.class, @selector(viewDidDisappear:), "v@:B", (IMP)fz_menuDidDisappear, &fz_origMenuDidDisappear, "redesign.player.menuGone");
 }
