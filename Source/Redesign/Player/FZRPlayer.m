@@ -237,6 +237,7 @@ static const CGFloat kThumbSide = 72, kThumbGap = 16, kTitleGap = 12, kLyricsTop
     FZRLyricsStyle *_style;
     FZSyncedLyrics *_lyrics;
     NSString *_song;
+    NSString *_choices;                   // the word-by-word, translation and pronunciation choices the rows were built with
     NSArray<FZRLyricRow *> *_rows;
     NSMutableArray<UIView *> *_lines;     // each row's own view, which takes the blur (SGRKaraokeLineView's way)
     NSInteger _current;
@@ -286,8 +287,15 @@ static UILabel *extraLabel(NSString *text, NSInteger tag) {
     return label;
 }
 
+static NSString *FZRLyricsChoices(void) {
+    return [NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
+            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""];
+}
+
 - (BOOL)showSong:(NSString *)songID {
-    if (songID && [songID isEqualToString:_song] && _lyrics && _rows.count) return YES;
+    NSString *choices = FZRLyricsChoices();
+    if (songID && [songID isEqualToString:_song] && _lyrics && _rows.count && [choices isEqualToString:_choices]) return YES;
+    _choices = choices;
     _song = [songID copy];
     _lyrics = songID ? FZRKnownLyrics(songID) : nil;
     for (UIView *line in _lines) [line removeFromSuperview];

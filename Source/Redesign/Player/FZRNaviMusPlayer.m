@@ -238,7 +238,15 @@ static BOOL tabBarShownIn(UITabBarController *tabs) {
 void FZRSetNaviMusMiniHidden(UITabBarController *tabs, BOOL hidden) {
     if (sShown || sBusy) return;   // NaviMus's player is in use; it's hidden again when that ends
     // Edit mode (the tab bar hidden) or a menu up: nothing of NaviMus's stays masked.
-    if (hidden && (CACurrentMediaTime() < sHoldUntil || !tabBarShownIn(tabs))) hidden = NO;
+    // A menu up (Edit may follow) unmasks the band SwiftUI rebuilds, not NaviMus's visible card: it showed under
+    // Frozio's mini player for as long as the menu was up (device, build 91).
+    if (hidden && tabBarShownIn(tabs) && CACurrentMediaTime() < sHoldUntil) {
+        UIView *card = sCard ?: rootCard(tabs);
+        for (UIView *view in sHiddenBands.allObjects) if (view != card) hideBand(view, NO, 0);
+        sBand = nil;
+        return;
+    }
+    if (hidden && !tabBarShownIn(tabs)) hidden = NO;
     if (!hidden) {
         for (UIView *view in sHiddenBands.allObjects) hideBand(view, NO, 0);
         sCard = sBand = nil;
@@ -599,7 +607,7 @@ static void fz_menuWillAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     UITabBarController *tabs = FZRPlayerTabs();
     if (tabs && sHiddenBands.count) {
         FZLog("player: a menu is up: NaviMus's band unmasked until it's gone");
-        FZRSetNaviMusMiniHidden(tabs, NO);
+        FZRSetNaviMusMiniHidden(tabs, YES);
     }
     if (!watching) watchMenu();
 }
