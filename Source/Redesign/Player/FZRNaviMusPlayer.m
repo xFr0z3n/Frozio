@@ -170,6 +170,7 @@ UIView *FZRNaviMusMiniBand(UITabBarController *tabs) {
 
 // `from`: the band is hidden above this y (its own coordinates) and left as it is below, where NaviMus's backdrop
 // behind the tab bar lies (hiding all of it left the tab bar see-through on device, build 40). 0 hides all of it.
+static char kOwnAXKey;
 static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
     if (!band) return;
     if (hidden) {
@@ -197,6 +198,12 @@ static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
         band.layer.mask = mask;
         [CATransaction commit];
         band.userInteractionEnabled = NO;
+        // Fully masked (NaviMus's mini player card): out of VoiceOver too, which still read its Pause and Forward
+        // beside Frozio's (device, build 96). A band kept in part (behind the tab bar) stays as it is.
+        if (CGRectIsEmpty(keep) && !band.accessibilityElementsHidden) {
+            band.accessibilityElementsHidden = YES;
+            objc_setAssociatedObject(band, &kOwnAXKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         objc_setAssociatedObject(band, &kBandHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!sHiddenBands) sHiddenBands = [NSHashTable weakObjectsHashTable];
         [sHiddenBands addObject:band];
@@ -209,6 +216,10 @@ static void hideBand(UIView *band, BOOL hidden, CGFloat from) {
         NSNumber *touch = objc_getAssociatedObject(band, &kOwnTouchKey);
         band.userInteractionEnabled = touch ? touch.boolValue : YES;
         objc_setAssociatedObject(band, &kOwnTouchKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (objc_getAssociatedObject(band, &kOwnAXKey)) {
+            band.accessibilityElementsHidden = NO;
+            objc_setAssociatedObject(band, &kOwnAXKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         objc_setAssociatedObject(band, &kBandHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [sHiddenBands removeObject:band];
     }
