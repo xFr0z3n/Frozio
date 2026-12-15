@@ -24,32 +24,54 @@ static NSString *pageString(UIViewController *vc, NSString *path) {
     return [bridge respondsToSelector:sel] ? ((NSString *(*)(id, SEL, id, id))objc_msgSend)(bridge, sel, vc, path) : nil;
 }
 
-static UICollectionView *listOf(UIView *root) {
-    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithObject:root];
+// NaviMus's header block: the round picture (a square view 100–220 pt across) and, under it, the Play button
+// (130–200 × 40–60, centred). Returned in the scroll view's own coordinates, with NaviMus's 16 pt above and below.
+static BOOL headerBlock(UIScrollView *scroll, CGRect *block) {
+    UIView *picture = nil;
+    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithArray:scroll.subviews];
+    NSMutableArray<UIView *> *all = [NSMutableArray array];
     NSUInteger seen = 0;
-    while (walk.count && seen < 200) {
+    while (walk.count && seen < 400) {
         UIView *view = walk.firstObject;
         [walk removeObjectAtIndex:0];
         seen++;
-        if ([view isKindOfClass:UICollectionView.class] && view.bounds.size.height > 300) return (UICollectionView *)view;
+        if (view.hidden || [view isKindOfClass:UIScrollView.class]) continue;
+        CGRect frame = [view convertRect:view.bounds toView:scroll];
+        if (CGRectGetMinY(frame) > 900) continue;
+        [all addObject:view];
+        CGSize size = view.bounds.size;
+        if (!picture && size.width >= 100 && size.width <= 220 && fabs(size.width - size.height) < 1
+            && fabs(CGRectGetMidX(frame) - scroll.bounds.size.width / 2) < 10) picture = view;
+        [walk addObjectsFromArray:view.subviews];
+    }
+    if (!picture) return NO;
+    CGRect pic = [picture convertRect:picture.bounds toView:scroll];
+    CGFloat bottom = 0;
+    for (UIView *view in all) {
+        CGRect frame = [view convertRect:view.bounds toView:scroll];
+        if (frame.size.width < 130 || frame.size.width > 200 || frame.size.height < 40 || frame.size.height > 60) continue;
+        if (CGRectGetMinY(frame) < CGRectGetMaxY(pic) + 40 || CGRectGetMinY(frame) > CGRectGetMaxY(pic) + 160) continue;
+        if (fabs(CGRectGetMidX(frame) - CGRectGetMidX(pic)) > 10) continue;
+        bottom = MAX(bottom, CGRectGetMaxY(frame));
+    }
+    if (bottom <= 0) return NO;
+    *block = CGRectMake(0, CGRectGetMinY(pic) - 16, scroll.bounds.size.width, bottom + 16 - (CGRectGetMinY(pic) - 16));
+    return YES;
+}
+
+// The page's scroll view holding the header: NaviMus's list (a collection view) or its grid (a SwiftUI scroll view).
+static UIScrollView *scrollOf(UIView *root, CGRect *block) {
+    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithObject:root];
+    NSUInteger seen = 0;
+    while (walk.count && seen < 300) {
+        UIView *view = walk.firstObject;
+        [walk removeObjectAtIndex:0];
+        seen++;
+        if (view.hidden || !view.window) continue;
+        if ([view isKindOfClass:UIScrollView.class] && view.bounds.size.height > 300 && headerBlock((UIScrollView *)view, block)) return (UIScrollView *)view;
         [walk addObjectsFromArray:view.subviews];
     }
     return nil;
-}
-
-// NaviMus's header row: the list's first row, holding the round picture (a square view 100–220 pt across).
-static BOOL holdsPicture(UIView *cell) {
-    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithArray:cell.subviews];
-    NSUInteger seen = 0;
-    while (walk.count && seen < 40) {
-        UIView *view = walk.firstObject;
-        [walk removeObjectAtIndex:0];
-        seen++;
-        CGSize size = view.bounds.size;
-        if (size.width >= 100 && size.width <= 220 && fabs(size.width - size.height) < 1) return YES;
-        [walk addObjectsFromArray:view.subviews];
-    }
-    return NO;
 }
 
 static NSString *countText(NSInteger count, NSString *one, NSString *many) {
@@ -169,44 +191,46 @@ static void wire(UIViewController *vc, UIView *header) {
 
 void FZRArtistHeaderUpdate(UIViewController *vc) {
     if (!FZEnabled(FZRKeyArtistHeader) || !vc.view.window) return;
-    UICollectionView *list = listOf(vc.view);
-    if (!list) return;
     UIView *header = objc_getAssociatedObject(vc, &kHeaderKey);
-    UICollectionViewCell *cell = nil;
-    if ([list numberOfSections] > 0 && [list numberOfItemsInSection:0] > 0) cell = [list cellForItemAtIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]];
+    CGRect block = CGRectZero;
+    // Our header covers NaviMus's picture, so it is looked for with ours out of the way.
+    BOOL wasHidden = header.hidden;
+    header.hidden = YES;
+    UIScrollView *scroll = scrollOf(vc.view, &block);
+    header.hidden = wasHidden;
     if (!header) {
-        if (!cell || !holdsPicture(cell)) return;   // not the artist page with the round picture
+        if (!scroll) return;   // not (yet) the artist page with the round picture
         header = FZRArtistHeaderMake();
         header.layer.zPosition = 100;
         objc_setAssociatedObject(vc, &kHeaderKey, header, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [list addSubview:header];
+        [scroll addSubview:header];
         wire(vc, header);
         load(vc);
-        FZLog("artist header: on %@", objc_getAssociatedObject(vc, &kNameKey) ?: @"?");
+        FZLog("artist header: on %@ (%@)", objc_getAssociatedObject(vc, &kNameKey) ?: @"?", NSStringFromClass(scroll.class));
     }
-    if (header.superview != list) [list addSubview:header];
     if (!objc_getAssociatedObject(vc, &kInfoKey) && naviMusInfo(vc)) {
-        objc_setAssociatedObject(vc, &kInfoKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         refresh(vc, nil);
         objc_setAssociatedObject(vc, &kInfoKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (!cell) return;   // scrolled away: the header stays where it was put
-    CGFloat width = list.bounds.size.width;
+    if (!scroll) return;   // scrolled away (a list's row reused): the header stays where it was put
+    if (header.superview != scroll) [scroll addSubview:header];
+    CGFloat width = scroll.bounds.size.width;
     CGFloat extra = [objc_getAssociatedObject(vc, &kExtraKey) doubleValue];
-    BOOL applied = fabs(list.contentInset.top - extra) < 0.5;
-    CGFloat navTop = list.adjustedContentInset.top - (applied ? extra : list.contentInset.top);
+    BOOL applied = fabs(scroll.contentInset.top - extra) < 0.5;
+    CGFloat navTop = scroll.adjustedContentInset.top - scroll.contentInset.top;
     CGFloat needed = FZRArtistHeaderHeight(header, width);
-    CGFloat wanted = MAX(0, round(needed - navTop - cell.frame.size.height));
+    CGFloat blockBelowTop = CGRectGetMaxY(block);   // NaviMus's header ends here, in content coordinates
+    CGFloat wanted = MAX(0, round(needed - navTop - blockBelowTop));
     if (!applied || fabs(wanted - extra) > 0.5) {
-        BOOL atTop = list.contentOffset.y <= -list.adjustedContentInset.top + 1;
-        UIEdgeInsets inset = list.contentInset;
+        BOOL atTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1;
+        UIEdgeInsets inset = scroll.contentInset;
         inset.top = wanted;
-        list.contentInset = inset;
+        scroll.contentInset = inset;
         objc_setAssociatedObject(vc, &kExtraKey, @(wanted), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (atTop) list.contentOffset = CGPointMake(0, -list.adjustedContentInset.top);
+        if (atTop) scroll.contentOffset = CGPointMake(0, -scroll.adjustedContentInset.top);
     }
     CGFloat top = navTop + wanted;
-    CGRect frame = CGRectMake(0, CGRectGetMinY(cell.frame) - top, width, top + cell.frame.size.height);
+    CGRect frame = CGRectMake(0, -top, width, top + blockBelowTop);
     if (!CGRectEqualToRect(header.frame, frame)) header.frame = frame;
-    [list bringSubviewToFront:header];
+    [scroll bringSubviewToFront:header];
 }
