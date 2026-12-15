@@ -683,7 +683,7 @@ The user: wrong lyrics on lyfëstyle [V1] (Unreleased), "either no lyrics at all
   filter and ⋯ menus.
 - The user asked for the mini player's artist to stay as it is (a short-lived change to always show it was reverted).
 
-## Build 100: taurus 2's extras (`feat/taurus2-extras`, 2026-12-15)
+## Build 100: taurus 2's extras (`feat/taurus2-extras`, PR #78, 2026-12-15)
 
 Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a switch, all on:
 - **Lyrics on their own** (Settings → Lyrics): after 4 s without a touch while a song plays with the lyrics open, the
@@ -697,3 +697,5 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
 - **Fade in when ready** (Redesigned pages → Album): album and playlist pages wait behind black until their cover, its
   colour, the header and the songs are in (at most 1.2 s), then fade in whole (taurus's SGRReveal timings and curve).
   The back button works through the curtain. With Snappy on there is no fade.
+- Checked on the phone: lyrics on their own (backroads: controls fade after 4 s, a tap brings them back without a seek,
+  a pause brings them back and keeps them); album page shown whole 0.11 s after opening; haptics felt by the user.
