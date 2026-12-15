@@ -1,6 +1,6 @@
 # HANDOFF: where Frozio stands (2026-12-15)
 
-**Latest (2026-12-15): build 94, album sorts (Year and Favourites work on first use; Year newest first lists 2026 first, checked on the phone). Build 92 before it: build 91 tried on the phone and fixed (word fill, lyrics settings live, menus, pills, bar items). Both in the last entries of FEATURES.md.** NaviMus 1.6.2 (178). Open: `fzr shot` leaves out blur, filters and masked corners; `fzr` can't see Frozio's settings window.
+**Latest (2026-12-15): build 95 (mini player title first, PR #73). Build 94: album sorts (Year and Favourites work on first use; Year newest first lists 2026 first, checked on the phone). Build 92 before it: build 91 tried on the phone and fixed (word fill, lyrics settings live, menus, pills, bar items). Both in the last entries of FEATURES.md.** NaviMus 1.6.2 (178). Open: `fzr shot` leaves out blur, filters and masked corners; `fzr` can't see Frozio's settings window.
 
 
 Read this first in a new session, then `REDESIGN_PLAN.md`, `FEATURES.md` (newest entries at the bottom), `DECISIONS.md` and `LICENSES.md`.
