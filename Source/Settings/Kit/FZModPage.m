@@ -138,10 +138,6 @@ FZModRow *FZPageRow(NSString *title, UIViewController *(^page)(void)) {
     return CGFLOAT_MIN;
 }
 
-- (void)tableView:(UITableView *)table willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)path {
-    FZRoundCardCell(table, cell, path);
-}
-
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = FZDequeueCell(table, @"choice");
     NSUInteger index = (NSUInteger)path.row;
@@ -507,7 +503,6 @@ static void showProgress(UITableViewCell *cell, FZModRow *row, BOOL animated) {
             rows.size.height = MIN(rows.size.height, room);
             [table scrollRectToVisible:rows animated:YES];
         }
-        FZRoundVisibleCards(table);
         if (done) done();
     }];
     return YES;
@@ -612,10 +607,6 @@ static void showProgress(UITableViewCell *cell, FZModRow *row, BOOL animated) {
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
     NSString *footer = _sections[(NSUInteger)section].footer;
     return footer ? FZSectionFooterHeight(table, footer) : CGFLOAT_MIN;
-}
-
-- (void)tableView:(UITableView *)table willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)path {
-    FZRoundCardCell(table, cell, path);
 }
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {

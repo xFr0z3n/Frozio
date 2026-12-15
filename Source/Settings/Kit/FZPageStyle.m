@@ -219,23 +219,3 @@ void FZOpenURL(NSString *url) {
 void FZPresentDark(UIViewController *vc) {
     if (vc) vc.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 }
-
-void FZRoundCardCell(UITableView *table, UITableViewCell *cell, NSIndexPath *path) {
-    if (table.style != UITableViewStyleInsetGrouped || !path) return;
-    NSInteger rows = [table numberOfRowsInSection:path.section];
-    BOOL first = path.row == 0, last = path.row == rows - 1;
-    CACornerMask corners = 0;
-    if (first) corners |= kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    if (last) corners |= kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-    CGFloat radius = cell.layer.cornerRadius > 0 ? cell.layer.cornerRadius : 10;
-    if (corners) {
-        cell.layer.cornerRadius = radius;
-        cell.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    cell.layer.maskedCorners = corners;
-    cell.layer.masksToBounds = corners != 0;
-}
-
-void FZRoundVisibleCards(UITableView *table) {
-    for (UITableViewCell *cell in table.visibleCells) FZRoundCardCell(table, cell, [table indexPathForCell:cell]);
-}

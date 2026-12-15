@@ -993,10 +993,6 @@ static UIImage *posterFor(NSDictionary<NSString *, NSURL *> *files, NSString *na
     return @"Tap an album to pick another video, match it automatically again, or choose how it shows.";
 }
 
-- (void)tableView:(UITableView *)table willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)path {
-    FZRoundCardCell(table, cell, path);
-}
-
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"row"];
     cell.imageView.image = nil;
