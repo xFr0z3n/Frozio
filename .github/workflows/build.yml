@@ -60,6 +60,12 @@ jobs:
           path: main
 
       - name: Install dependencies
+        # Homebrew's own update hung this step for 50 minutes on an Intel Mac (2026-12-15): no update, a time limit.
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: brew install make ldid ccache
       - name: Set PATH and THEOS
         run: |
