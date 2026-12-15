@@ -1,3 +1,4 @@
+#import <objc/message.h>
 // FrozioHarness: a Simulator-only host app for Frozio's UI (settings pages, redesign kit).
 //
 // NaviMus is an arm64 device binary, so it can't run in the Simulator on this Mac. The harness
@@ -90,15 +91,26 @@ static void startLyricsDemo(void) {
               @[@"harness-2", @"Second Song", @"Blocked Band feat. Guest Singer"],
               @[@"harness-3", @"Third Song", @"Guest Singer & Harness Artist"],
               @[@"harness-4", @"Fourth Song", @"Harness Artist"]];
+    // -FZHarnessDemoSong "title|artist|seconds" plays a real song first (no saved lyrics, so the online sources answer),
+    // from -FZHarnessDemoAt seconds in.
+    NSArray<NSString *> *real = [[NSUserDefaults.standardUserDefaults stringForKey:@"FZHarnessDemoSong"] componentsSeparatedByString:@"|"];
+    static double length, startAt;
+    length = 40;
+    startAt = [NSUserDefaults.standardUserDefaults doubleForKey:@"FZHarnessDemoAt"];
+    if (real.count == 3) {
+        queue = [@[@[@"harness-real", real[0], real[1]]] arrayByAddingObjectsFromArray:queue];
+        length = real[2].doubleValue;
+    }
     void (^play)(NSInteger) = ^(NSInteger index) {
         playing = index % (NSInteger)queue.count;
         NSArray<NSString *> *song = queue[(NSUInteger)playing];
+        BOOL isReal = [song[0] isEqualToString:@"harness-real"];
         MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = @{
             MPMediaItemPropertyTitle: song[1],
             MPMediaItemPropertyArtist: song[2],
             MPMediaItemPropertyAlbumTitle: @"Frozio Harness",
-            MPMediaItemPropertyPlaybackDuration: @40,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: @0,
+            MPMediaItemPropertyPlaybackDuration: @(isReal ? length : 40),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: @(isReal ? startAt : 0),
             MPNowPlayingInfoPropertyPlaybackRate: @1,
             MPNowPlayingInfoPropertyExternalContentIdentifier: song[0],
         };
@@ -135,6 +147,20 @@ static void startLyricsDemo(void) {
     FZInstallCoverReuseFix();
     FZInstallScreenCensus();       // debug census + Swift probe, as in a debug device build
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"FZHarnessLyricsDemo"]) startLyricsDemo();
+    // -FZHarnessOpenLyrics YES: the player, on its lyrics, a moment after launch.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"FZHarnessOpenLyrics"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            FZRPresentPlayer();
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                UIViewController *top = UIApplication.sharedApplication.connectedScenes.allObjects.firstObject ?
+                    ((UIWindowScene *)UIApplication.sharedApplication.connectedScenes.allObjects.firstObject).windows.firstObject.rootViewController : nil;
+                while (top.presentedViewController) top = top.presentedViewController;
+                SEL toggle = NSSelectorFromString(@"toggleLyrics");
+                if ([top respondsToSelector:toggle]) ((void (*)(id, SEL))objc_msgSend)(top, toggle);
+                NSLog(@"[harness] lyrics opened on %@", NSStringFromClass(top.class));
+            });
+        });
+    }
     // -FZHarnessTapProbe YES: a quiet 220 Hz + 3 kHz tone through an AVQueuePlayer (as NaviMus plays), then what the
     // audio levels tap read from it.
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"FZHarnessTapProbe"]) {

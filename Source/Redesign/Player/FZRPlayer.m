@@ -28,6 +28,7 @@
 #import "Redesign/Player/FZRAnimatedCovers.h"
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Player/FZRLyricsStyle.h"
+#import "Redesign/Player/FZRKaraoke.h"
 #import "Redesign/FZRSnappy.h"
 #import "Redesign/Kit/FZRThermal.h"
 #import "Prefs/FZSettings.h"
@@ -225,21 +226,30 @@ static const CGFloat kThumbSide = 72, kThumbGap = 16, kTitleGap = 12, kLyricsTop
 @property (nonatomic, copy) void (^seek)(NSTimeInterval seconds);
 - (BOOL)showSong:(NSString *)songID;
 - (void)follow:(NSTimeInterval)seconds;
-/// Builds the lines again in the chosen style (FZRLyricsStyle.current).
+/// Builds the lines again in the chosen style (FZRLyricsStyle.current) and the word, translation and pronunciation choices.
 - (void)restyle;
+@property (nonatomic, readonly) BOOL hasTranslation, hasPronunciation;
 @end
 
+// Word by word, the dots of a break, a second voice, backing vocals, translation and pronunciation: FZRKaraoke.h,
+// after taurus's SGRKaraokeView (GPL-3.0). The lyrics follow the song on a display link of their own while shown.
 @implementation FZRLyricsView {
     FZRLyricsStyle *_style;
     FZSyncedLyrics *_lyrics;
     NSString *_song;
-    NSMutableArray<UIView *> *_lines;     // each line's own view, which takes the blur (SGRKaraokeLineView's way)
+    NSArray<FZRLyricRow *> *_rows;
+    NSMutableArray<UIView *> *_lines;     // each row's own view, which takes the blur (SGRKaraokeLineView's way)
     NSInteger _current;
+    double _ms;                           // where the song was last drawn, in the lyrics' time
     CFTimeInterval _browsed;
     CAGradientLayer *_fade;
+    CADisplayLink *_link;
 }
 // Room around a line's text inside its view, so its blur isn't cut off at the edges.
 static const CGFloat kBlurRoom = 12;
+// taurus's backing (0.62 of the line), the translation and pronunciation under it, and the open break's height.
+static const CGFloat kBackingScale = 0.62, kExtraScale = 0.55, kBackingGap = 4, kExtraGap = 6, kBreakHeight = 34;
+enum { kTagText = 1, kTagMark = 2, kTagBacking = 4, kTagPronunciation = 5, kTagTranslation = 6, kTagDots = 7 };
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
@@ -248,6 +258,7 @@ static const CGFloat kBlurRoom = 12;
     self.delegate = self;
     self.clipsToBounds = NO;
     _lines = [NSMutableArray array];
+    _rows = @[];
     _current = -1;
     _fade = [CAGradientLayer layer];
     _fade.colors = @[(id)UIColor.clearColor.CGColor, (id)UIColor.blackColor.CGColor, (id)UIColor.blackColor.CGColor, (id)UIColor.clearColor.CGColor];
@@ -255,33 +266,67 @@ static const CGFloat kBlurRoom = 12;
     self.layer.mask = _fade;
     return self;
 }
+
+- (BOOL)hasTranslation { return FZRLyricRowsHaveTranslation(_rows); }
+- (BOOL)hasPronunciation { return FZRLyricRowsHavePronunciation(_rows); }
+
+// A second voice sings from the other side, unless the style centres every line.
+static NSTextAlignment rowAlignment(FZRLyricRow *row, FZRLyricsStyle *style) {
+    NSTextAlignment alignment = style ? style.alignment : NSTextAlignmentLeft;
+    if (row.line.align != SGKaraokeAlignTrailing || alignment == NSTextAlignmentCenter) return alignment;
+    return alignment == NSTextAlignmentRight ? NSTextAlignmentLeft : NSTextAlignmentRight;
+}
+
+static UILabel *extraLabel(NSString *text, NSInteger tag) {
+    UILabel *label = [UILabel new];
+    label.tag = tag;
+    label.numberOfLines = 0;
+    label.text = text;
+    label.backgroundColor = UIColor.clearColor;
+    return label;
+}
+
 - (BOOL)showSong:(NSString *)songID {
-    if (songID && [songID isEqualToString:_song] && _lyrics) return YES;
+    if (songID && [songID isEqualToString:_song] && _lyrics && _rows.count) return YES;
     _song = [songID copy];
     _lyrics = songID ? FZRKnownLyrics(songID) : nil;
     for (UIView *line in _lines) [line removeFromSuperview];
     [_lines removeAllObjects];
     _current = -1;
     _style = FZRLyricsStyle.current;
-    for (FZLyricLine *line in _lyrics.lines) {
+    _rows = _lyrics ? FZRLyricRowsFor(_lyrics) : @[];
+    BOOL translation = FZHidden(FZRKeyLyricsTranslation), pronunciation = FZHidden(FZRKeyLyricsPronunciation);
+    for (NSUInteger i = 0; i < _rows.count; i++) {
+        FZRLyricRow *row = _rows[i];
         UIView *holder = [UIView new];
         holder.backgroundColor = UIColor.clearColor;
         holder.opaque = NO;
-        // The style's marker behind the sung line (Highlighter's highlight, Subtitles' pill).
-        UIView *mark = [UIView new];
-        mark.tag = 2;
-        mark.hidden = YES;
-        mark.layer.cornerCurve = kCACornerCurveContinuous;
-        [holder addSubview:mark];
-        UILabel *label = [UILabel new];
-        label.tag = 1;
-        label.numberOfLines = 0;
-        NSString *text = line.text.length ? line.text : @"♪";
-        label.text = _style.uppercase ? text.uppercaseString : text;
-        label.textAlignment = _style.alignment;
-        label.backgroundColor = UIColor.clearColor;
-        [holder addSubview:label];
-        [holder addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
+        if (!row.line) {
+            FZRKaraokeDots *dots = [[FZRKaraokeDots alloc] initWithSide:round(kLyricsSize * 0.5) color:_style.unsung ?: FZRPrimary()];
+            dots.tag = kTagDots;
+            dots.alignment = i + 1 < _rows.count ? rowAlignment(_rows[i + 1], _style) : (_style ? _style.alignment : NSTextAlignmentLeft);
+            [holder addSubview:dots];
+            holder.userInteractionEnabled = NO;
+            holder.alpha = 0;
+        } else {
+            // The style's marker behind the sung line (Highlighter's highlight, Subtitles' pill).
+            UIView *mark = [UIView new];
+            mark.tag = kTagMark;
+            mark.hidden = YES;
+            mark.layer.cornerCurve = kCACornerCurveContinuous;
+            [holder addSubview:mark];
+            FZRKaraokeText *text = [[FZRKaraokeText alloc] initWithLine:row.line uppercase:_style.uppercase];
+            text.tag = kTagText;
+            [holder addSubview:text];
+            if (row.line.backing.words.count) {
+                FZRKaraokeText *backing = [[FZRKaraokeText alloc] initWithLine:row.line.backing uppercase:_style.uppercase];
+                backing.tag = kTagBacking;
+                [holder addSubview:backing];
+            }
+            if (pronunciation && row.line.pronunciation.words.count) [holder addSubview:extraLabel(SGKaraokeLineText(row.line.pronunciation), kTagPronunciation)];
+            if (translation && row.line.translation.length) [holder addSubview:extraLabel(row.line.translation, kTagTranslation)];
+            [holder addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
+        }
         Class cls = NSClassFromString(@"CAFilter");
         SEL make = NSSelectorFromString(@"filterWithType:");
         if ([cls respondsToSelector:make]) holder.layer.filters = @[((id (*)(id, SEL, NSString *))objc_msgSend)(cls, make, @"gaussianBlur")];
@@ -291,8 +336,9 @@ static const CGFloat kBlurRoom = 12;
     self.contentOffset = CGPointZero;
     [self setNeedsLayout];
     [self restyleAnimated:NO];
-    return _lyrics != nil;
+    return _rows.count > 0;
 }
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     [CATransaction begin];
@@ -301,30 +347,51 @@ static const CGFloat kBlurRoom = 12;
     [CATransaction commit];
     CGFloat anchor = _style ? _style.anchor : kLyricsAnchor;
     CGFloat width = self.bounds.size.width, y = self.bounds.size.height * anchor;
-    for (UIView *holder in _lines) {
-        UILabel *label = [holder viewWithTag:1];
-        CGFloat height = ceil([label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
-        CGRect frame = CGRectMake(-kBlurRoom, y - kBlurRoom, width + 2 * kBlurRoom, height + 2 * kBlurRoom);
-        if (!CGRectEqualToRect(holder.frame, frame)) {
-            holder.frame = frame;
-            label.frame = CGRectMake(kBlurRoom, kBlurRoom, width, height);
+    for (NSUInteger i = 0; i < _lines.count && i < _rows.count; i++) {
+        UIView *holder = _lines[i];
+        FZRLyricRow *row = _rows[i];
+        if (!row.line) {
+            // A break takes room only while it is on: the lines close up over it otherwise, as Apple Music's do.
+            BOOL open = (NSInteger)i == _current;
+            CGFloat height = open ? kBreakHeight : 0;
+            holder.frame = CGRectMake(-kBlurRoom, y - kBlurRoom, width + 2 * kBlurRoom, height + 2 * kBlurRoom);
+            UIView *dots = [holder viewWithTag:kTagDots];
+            CGFloat side = round(kLyricsSize * 0.5);
+            dots.frame = CGRectMake(kBlurRoom, kBlurRoom + (kBreakHeight - side) / 2 - (open ? 0 : kBreakHeight / 2), width, side);
+            if (open) y += height + kLyricsGap;
+            continue;
         }
-        UIView *mark = [holder viewWithTag:2];
+        FZRKaraokeText *text = [holder viewWithTag:kTagText];
+        CGFloat height = [text heightForWidth:width];
+        text.frame = CGRectMake(kBlurRoom, kBlurRoom, width, height);
+        CGFloat bottom = kBlurRoom + height;
+        for (NSNumber *tag in @[@(kTagBacking), @(kTagPronunciation), @(kTagTranslation)]) {
+            UIView *part = [holder viewWithTag:tag.integerValue];
+            if (!part) continue;
+            CGFloat partHeight = [part isKindOfClass:FZRKaraokeText.class] ? [(FZRKaraokeText *)part heightForWidth:width]
+                                                                           : ceil([part sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
+            bottom += tag.integerValue == kTagBacking ? kBackingGap : kExtraGap;
+            part.frame = CGRectMake(kBlurRoom, bottom, width, partHeight);
+            bottom += partHeight;
+        }
+        holder.frame = CGRectMake(-kBlurRoom, y - kBlurRoom, width + 2 * kBlurRoom, bottom + kBlurRoom);
+        UIView *mark = [holder viewWithTag:kTagMark];
+        CGFloat textWidth = [text textWidthForWidth:width];
+        NSTextAlignment alignment = rowAlignment(row, _style);
+        CGFloat x = alignment == NSTextAlignmentCenter ? (width - textWidth) / 2 : alignment == NSTextAlignmentRight ? width - textWidth : 0;
         if (_style.pill) {
-            CGFloat textWidth = MIN(width, ceil([label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].width));
-            mark.frame = CGRectMake(kBlurRoom + (width - textWidth) / 2 - 10, kBlurRoom - 4, textWidth + 20, height + 8);
+            mark.frame = CGRectMake(kBlurRoom + x - 10, kBlurRoom - 4, textWidth + 20, height + 8);
             mark.layer.cornerRadius = MIN(18, (height + 8) / 2);
         } else {
-            CGFloat textWidth = MIN(width, ceil([label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].width));
-            CGFloat x = _style.alignment == NSTextAlignmentCenter ? (width - textWidth) / 2 : 0;
             mark.frame = CGRectMake(kBlurRoom + x - 6, kBlurRoom - 2, textWidth + 12, height + 4);
             mark.layer.cornerRadius = 4;
         }
-        y += height + kLyricsGap;
+        y += bottom - kBlurRoom + kLyricsGap;
     }
     CGSize size = CGSizeMake(width, y + self.bounds.size.height * (1 - anchor));
     if (!CGSizeEqualToSize(self.contentSize, size)) self.contentSize = size;
 }
+
 // A line's blur eases from wherever it is on screen (SGRKaraokeView's -setBlur:, 0.6 s).
 static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     if (!holder.layer.filters.count) return;
@@ -339,35 +406,62 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     ease.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
     [holder.layer addAnimation:ease forKey:@"blur"];
 }
-// A line's text in the style: the sung line in its colour (or gradient), the others in the unsung colour or as outlines.
-- (void)paintLine:(UIView *)holder sung:(BOOL)sung {
-    UILabel *label = [holder viewWithTag:1];
+
+// One of a line's texts in the style: unsung in the unsung colour (or as an outline), sung in the sung colour (or
+// gradient); while a word-timed line is sung, its words not reached yet stay as dim as the other lines.
+- (void)paintText:(FZRKaraokeText *)text size:(CGFloat)size alignment:(NSTextAlignment)alignment sung:(BOOL)sung wordTimed:(BOOL)wordTimed {
+    if (!text) return;
     FZRLyricsStyle *style = _style;
-    UIFont *font = [style fontOfSize:kLyricsSize];
-    NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithObject:font forKey:NSFontAttributeName];
-    if (style.tracking != 0) attributes[NSKernAttributeName] = @(style.tracking * kLyricsSize);
+    UIFont *font = [style fontOfSize:size];
+    NSMutableDictionary *common = [NSMutableDictionary dictionaryWithObject:font forKey:NSFontAttributeName];
+    if (style.tracking != 0) common[NSKernAttributeName] = @(style.tracking * size);
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
-    paragraph.alignment = style.alignment;
-    attributes[NSParagraphStyleAttributeName] = paragraph;
-    if (sung) {
-        attributes[NSForegroundColorAttributeName] = [style sungColorForLineHeight:font.lineHeight];
-    } else if (style.outline) {
-        attributes[NSForegroundColorAttributeName] = UIColor.clearColor;
-        attributes[NSStrokeColorAttributeName] = style.unsung;
-        attributes[NSStrokeWidthAttributeName] = @3;
+    paragraph.alignment = alignment;
+    common[NSParagraphStyleAttributeName] = paragraph;
+    NSMutableDictionary *unsung = [common mutableCopy], *lit = [common mutableCopy];
+    UIColor *plain = style.unsung ?: FZRPrimary();
+    if (style.outline) {
+        unsung[NSForegroundColorAttributeName] = UIColor.clearColor;
+        unsung[NSStrokeColorAttributeName] = plain;
+        unsung[NSStrokeWidthAttributeName] = @3;
     } else {
-        attributes[NSForegroundColorAttributeName] = style.unsung ?: FZRPrimary();
+        unsung[NSForegroundColorAttributeName] = sung && wordTimed ? [plain colorWithAlphaComponent:CGColorGetAlpha(plain.CGColor) * MAX(style.dim, 0.35)] : plain;
     }
-    label.attributedText = [[NSAttributedString alloc] initWithString:label.text ?: @"" attributes:attributes];
-    if (style.glow) {
-        label.layer.shadowColor = style.glow.CGColor;
-        label.layer.shadowRadius = style.glowRadius;
-        label.layer.shadowOffset = CGSizeZero;
-        label.layer.shadowOpacity = sung ? 1 : 0.35;
-    } else {
-        label.layer.shadowOpacity = 0;
+    lit[NSForegroundColorAttributeName] = [style sungColorForLineHeight:font.lineHeight];
+    [text paintBase:unsung lit:lit];
+    for (UILabel *label in @[text.base, text.lit]) {
+        if (style.glow) {
+            label.layer.shadowColor = style.glow.CGColor;
+            label.layer.shadowRadius = style.glowRadius;
+            label.layer.shadowOffset = CGSizeZero;
+            label.layer.shadowOpacity = label == text.lit ? 1 : 0.35;
+        } else {
+            label.layer.shadowOpacity = 0;
+        }
     }
-    UIView *mark = [holder viewWithTag:2];
+    if (!sung) [text showUnlit];
+    else if (!wordTimed) [text showLit];
+    else { [text setNeedsLayout]; [text layoutIfNeeded]; [text fillTo:_ms]; }
+}
+
+- (void)paintLine:(UIView *)holder row:(FZRLyricRow *)row sung:(BOOL)sung {
+    if (!row.line) return;
+    FZRLyricsStyle *style = _style;
+    NSTextAlignment alignment = rowAlignment(row, style);
+    [self paintText:[holder viewWithTag:kTagText] size:kLyricsSize alignment:alignment sung:sung wordTimed:row.wordTimed];
+    [self paintText:[holder viewWithTag:kTagBacking] size:round(kLyricsSize * kBackingScale) alignment:alignment sung:sung wordTimed:row.wordTimed];
+    for (NSNumber *tag in @[@(kTagPronunciation), @(kTagTranslation)]) {
+        UILabel *label = [holder viewWithTag:tag.integerValue];
+        if (!label) continue;
+        NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+        paragraph.alignment = alignment;
+        UIColor *color = style.outline ? FZRPrimary() : (style.unsung ?: FZRPrimary());
+        label.attributedText = [[NSAttributedString alloc] initWithString:label.text ?: @"" attributes:@{
+            NSFontAttributeName: [UIFont systemFontOfSize:round(kLyricsSize * kExtraScale) weight:UIFontWeightSemibold],
+            NSForegroundColorAttributeName: [color colorWithAlphaComponent:CGColorGetAlpha(color.CGColor) * (sung ? 0.8 : 0.6)],
+            NSParagraphStyleAttributeName: paragraph}];
+    }
+    UIView *mark = [holder viewWithTag:kTagMark];
     mark.backgroundColor = style.mark;
     mark.hidden = !(sung && style.mark);
 }
@@ -381,23 +475,24 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
 
 - (void)restyleAnimated:(BOOL)animated {
     CGFloat perLine = kBlurPerLine * (_style ? _style.blur : 1), dim = _style ? _style.dim : kLyricsDim;
-    for (NSUInteger i = 0; i < _lines.count; i++) {
+    for (NSUInteger i = 0; i < _lines.count && i < _rows.count; i++) {
         NSInteger distance = _current < 0 ? 1 : labs((NSInteger)i - _current);
         UIView *holder = _lines[i];
+        FZRLyricRow *row = _rows[i];
         blurLine(holder, MIN(kMaxBlur, perLine * distance), animated);
         BOOL sung = distance == 0 && _current >= 0;
-        NSNumber *was = objc_getAssociatedObject(holder, @selector(paintLine:sung:));
-        if (!was || was.boolValue != sung) {
-            objc_setAssociatedObject(holder, @selector(paintLine:sung:), @(sung), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSNumber *was = objc_getAssociatedObject(holder, @selector(paintLine:row:sung:));
+        if (row.line && (!was || was.boolValue != sung)) {
+            objc_setAssociatedObject(holder, @selector(paintLine:row:sung:), @(sung), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             if (animated) [UIView transitionWithView:holder duration:0.25 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
-                                          animations:^{ [self paintLine:holder sung:sung]; } completion:nil];
-            else [self paintLine:holder sung:sung];
+                                          animations:^{ [self paintLine:holder row:row sung:sung]; } completion:nil];
+            else [self paintLine:holder row:row sung:sung];
         }
     }
     void (^apply)(void) = ^{
-        for (NSUInteger i = 0; i < self->_lines.count; i++) {
+        for (NSUInteger i = 0; i < self->_lines.count && i < self->_rows.count; i++) {
             NSInteger distance = self->_current < 0 ? 1 : labs((NSInteger)i - self->_current);
-            self->_lines[i].alpha = distance == 0 ? 1 : dim;
+            self->_lines[i].alpha = !self->_rows[i].line ? (distance == 0 ? 1 : 0) : distance == 0 ? 1 : dim;
         }
     };
     if (animated) [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
@@ -406,27 +501,68 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
 }
 - (void)tapped:(UITapGestureRecognizer *)tap {
     NSUInteger index = [_lines indexOfObject:tap.view];
-    if (index == NSNotFound || index >= _lyrics.lines.count || !self.seek) return;
-    self.seek(MAX(0, (_lyrics.lines[index].start + _lyrics.offset) / 1000.0));
+    if (index == NSNotFound || index >= _rows.count || !self.seek || !_rows[index].line) return;
+    self.seek(MAX(0, (_rows[index].start + _lyrics.offset) / 1000.0));
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scroll { _browsed = CACurrentMediaTime(); }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scroll { _browsed = CACurrentMediaTime(); }
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [_link invalidate];
+    _link = nil;
+    if (!self.window) return;
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)];
+    _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+- (void)step {
+    if (self.hidden || self.alpha < 0.01 || !_rows.count) return;
+    [self follow:FZNowPlayingElapsed()];
+}
+
 - (void)follow:(NSTimeInterval)seconds {
-    if (!_lyrics) return;
-    NSInteger ms = (NSInteger)(seconds * 1000) - _lyrics.offset, current = -1;
-    for (NSUInteger i = 0; i < _lyrics.lines.count; i++) {
-        if (_lyrics.lines[i].start <= ms) current = (NSInteger)i; else break;
+    if (!_lyrics || !_rows.count) return;
+    double ms = seconds * 1000 - _lyrics.offset;
+    _ms = ms;
+    NSInteger current = -1;
+    for (NSUInteger i = 0; i < _rows.count; i++) {
+        if (_rows[i].start <= ms) current = (NSInteger)i; else break;
     }
-    if (current == _current) return;
-    _current = current;
-    [self restyleAnimated:YES];
-    if (current < 0 || self.isDragging || self.isDecelerating || CACurrentMediaTime() - _browsed < kBrowseHold) return;
-    [self layoutIfNeeded];
-    if ((NSUInteger)current >= _lines.count) return;   // the lines are being rebuilt for another song
-    UIView *holder = _lines[(NSUInteger)current];
-    CGFloat lineTop = CGRectGetMinY(holder.frame) + kBlurRoom;
-    CGFloat target = MAX(0, MIN(lineTop - self.bounds.size.height * (_style ? _style.anchor : kLyricsAnchor), self.contentSize.height - self.bounds.size.height));
-    FZRAnimate(FZRMotionLayout, ^{ self.contentOffset = CGPointMake(0, target); [self layoutIfNeeded]; }, nil);
+    if (current != _current) {
+        BOOL breaks = (_current >= 0 && (NSUInteger)_current < _rows.count && !_rows[(NSUInteger)_current].line)
+                   || (current >= 0 && !_rows[(NSUInteger)current].line);
+        _current = current;
+        [self restyleAnimated:YES];
+        BOOL follows = current >= 0 && !self.isDragging && !self.isDecelerating && CACurrentMediaTime() - _browsed >= kBrowseHold;
+        if (follows || breaks) {
+            FZRAnimate(FZRMotionLayout, ^{
+                [self setNeedsLayout];
+                [self layoutIfNeeded];
+                if (!follows || (NSUInteger)current >= self->_lines.count) return;
+                UIView *holder = self->_lines[(NSUInteger)current];
+                CGFloat lineTop = CGRectGetMinY(holder.frame) + kBlurRoom;
+                CGFloat target = MAX(0, MIN(lineTop - self.bounds.size.height * (self->_style ? self->_style.anchor : kLyricsAnchor),
+                                            self.contentSize.height - self.bounds.size.height));
+                self.contentOffset = CGPointMake(0, target);
+            }, nil);
+        }
+    }
+    [self drawCurrent];
+}
+
+// The sung line's sweep, or the break's dots, where the song is now.
+- (void)drawCurrent {
+    if (_current < 0 || (NSUInteger)_current >= _rows.count || (NSUInteger)_current >= _lines.count) return;
+    FZRLyricRow *row = _rows[(NSUInteger)_current];
+    UIView *holder = _lines[(NSUInteger)_current];
+    if (!row.line) {
+        [(FZRKaraokeDots *)[holder viewWithTag:kTagDots] showMs:_ms from:row.start to:row.end];
+        return;
+    }
+    if (!row.wordTimed) return;
+    [(FZRKaraokeText *)[holder viewWithTag:kTagText] fillTo:_ms];
+    [(FZRKaraokeText *)[holder viewWithTag:kTagBacking] fillTo:_ms];
 }
 @end
 
@@ -1612,9 +1748,28 @@ static void centre(UIView *view, CGFloat x, CGFloat y, CGFloat side) {
         if (style == current) action.state = UIMenuElementStateOn;
         [items addObject:action];
     }
+    // Word by word, and a line's translation and pronunciation where the source has them (taurus's lyrics' glass button).
+    UIAction *(^toggle)(NSString *, NSString *, NSString *, BOOL) = ^UIAction *(NSString *title, NSString *symbol, NSString *key, BOOL on) {
+        UIAction *action = [UIAction actionWithTitle:title image:[UIImage systemImageNamed:symbol] identifier:nil handler:^(UIAction *a) {
+            FZSetEnabled(key, !on);
+            [weakSelf lyricsChoicesChanged];
+        }];
+        action.state = on ? UIMenuElementStateOn : UIMenuElementStateOff;
+        return action;
+    };
+    NSMutableArray *choices = [NSMutableArray arrayWithObject:toggle(@"Word by Word", @"text.word.spacing", FZRKeyLyricsWords, FZEnabled(FZRKeyLyricsWords))];
+    if (_lyrics.hasTranslation) [choices addObject:toggle(@"Translation", @"translate", FZRKeyLyricsTranslation, FZHidden(FZRKeyLyricsTranslation))];
+    if (_lyrics.hasPronunciation) [choices addObject:toggle(@"Pronunciation", @"character.phonetic", FZRKeyLyricsPronunciation, FZHidden(FZRKeyLyricsPronunciation))];
+    [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:choices]];
     UIMenu *menu = [UIMenu menuWithTitle:@"Lyrics" image:[UIImage systemImageNamed:@"quote.bubble"] identifier:nil options:0 children:items];
     menu.subtitle = current.name;
     return menu;
+}
+
+- (void)lyricsChoicesChanged {
+    [_lyrics restyle];
+    if (_lyricsOpen) [_lyrics follow:FZNowPlayingElapsed()];
+    else [self toggleLyrics];
 }
 
 - (void)chooseLyricsStyle:(NSString *)key {

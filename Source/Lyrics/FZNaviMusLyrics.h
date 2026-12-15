@@ -18,10 +18,13 @@
 @property (nonatomic, readonly, copy) NSString *text;
 @end
 
+@class SGKaraokeLine;
 @interface FZSyncedLyrics : NSObject
 @property (nonatomic, readonly, copy) NSArray<FZLyricLine *> *lines;   // sorted by start, never empty
 @property (nonatomic, readonly) NSInteger offset;                      // ms, as NaviMus stored it
 @property (nonatomic, readonly, copy) NSString *source;                // "navidrome" or "lrclib"
+/// The source's own timed lines (words, a second voice, backing, translation) where an online source gave them; nil otherwise.
+@property (nonatomic, copy) NSArray<SGKaraokeLine *> *karaokeLines;
 @end
 
 /// The synced lyrics NaviMus saved for `songID`, or nil when it has none (or only plain text).
