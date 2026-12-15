@@ -167,6 +167,38 @@ static void askTaurus(NSString *key, NSString *songID, NSDictionary *info, void 
     }
 }
 
+// The server's tags often name a song in ways the sources don't: "Sleep monëy (feat. Lil Uzi Vert)" by "Yeat, Lil Uzi
+// Vert" on "AftërLyfe (Unreleased)" found nothing anywhere (LRCLIB's search with that album: 0 results; without it: 5,
+// synced). So when the song as tagged finds nothing, it is asked again as the sources list it: the title without
+// "(feat. …)", "[…]" or " - Remix"-style tails, the lead artist, no album; and last without the length too (an
+// unreleased cut is seldom the released one's length).
+static NSString *plainTitle(NSString *title) {
+    if (!title.length) return title;
+    NSString *s = [title stringByReplacingOccurrencesOfString:@"\\s*[\\(\\[][^\\)\\]]*[\\)\\]]" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, title.length)];
+    s = [s stringByReplacingOccurrencesOfString:@"\\s+(feat\\.?|ft\\.?|featuring|with)\\s.*$" withString:@"" options:NSRegularExpressionSearch | NSCaseInsensitiveSearch range:NSMakeRange(0, s.length)];
+    s = [s stringByReplacingOccurrencesOfString:@"\\s+-\\s+.*$" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, s.length)];
+    s = [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    return s.length ? s : title;
+}
+
+static NSString *leadArtist(NSString *artist) {
+    if (!artist.length) return artist;
+    NSRange cut = [artist rangeOfString:@"\\s*(,|&|;| x | feat\\.? | ft\\.? | with )\\s*" options:NSRegularExpressionSearch | NSCaseInsensitiveSearch];
+    NSString *lead = cut.location != NSNotFound && cut.location > 0 ? [artist substringToIndex:cut.location] : artist;
+    return lead.length ? lead : artist;
+}
+
+static NSDictionary *relaxedInfo(NSDictionary *info, NSUInteger level) {
+    if (level == 0) return info;
+    NSMutableDictionary *relaxed = [info mutableCopy];
+    NSString *title = info[MPMediaItemPropertyTitle], *artist = info[MPMediaItemPropertyArtist];
+    if ([title isKindOfClass:NSString.class]) relaxed[MPMediaItemPropertyTitle] = plainTitle(title);
+    if ([artist isKindOfClass:NSString.class]) relaxed[MPMediaItemPropertyArtist] = leadArtist(artist);
+    [relaxed removeObjectForKey:MPMediaItemPropertyAlbumTitle];
+    if (level >= 2) [relaxed removeObjectForKey:MPMediaItemPropertyPlaybackDuration];
+    return relaxed;
+}
+
 // Automatic: the server, then taurus's sources one after another until one has timed lines.
 static void askInTurn(NSArray<NSString *> *keys, NSUInteger index, NSString *songID, NSDictionary *info,
                       void (^done)(FZSyncedLyrics *, NSString *)) {
@@ -180,6 +212,14 @@ static void askInTurn(NSArray<NSString *> *keys, NSUInteger index, NSString *son
     else askTaurus(key, songID, info, next);
 }
 
+static void runPasses(NSArray<NSArray *> *passes, NSUInteger pass, NSString *songID, void (^finish)(FZSyncedLyrics *, NSString *)) {
+    if (pass >= passes.count) { finish(nil, @"nowhere"); return; }
+    askInTurn(passes[pass][0], 0, songID, passes[pass][1], ^(FZSyncedLyrics *lyrics, NSString *from) {
+        if (lyrics) finish(lyrics, pass ? [NSString stringWithFormat:@"%@ (pass %lu)", from, (unsigned long)pass + 1] : from);
+        else runPasses(passes, pass + 1, songID, finish);
+    });
+}
+
 void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZSyncedLyrics *)) {
     FZSyncedLyrics *known = FZRKnownLyrics(songID);
     if (known || !songID.length) { completion(known); return; }
@@ -188,14 +228,22 @@ void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZS
         completion(nil);
         return;
     }
+    // One search per song at a time: the player, the lock screen and the mini player may all ask at once.
+    static NSMutableDictionary<NSString *, NSMutableArray *> *waiting;
+    if (!waiting) waiting = [NSMutableDictionary dictionary];
+    if (waiting[ck]) { [waiting[ck] addObject:[completion copy]]; return; }
+    waiting[ck] = [NSMutableArray arrayWithObject:[completion copy]];
     void (^finish)(FZSyncedLyrics *, NSString *) = ^(FZSyncedLyrics *lyrics, NSString *from) {
+        NSArray *callbacks = waiting[ck] ?: @[];
+        [waiting removeObjectForKey:ck];
         if (!sFetched) sFetched = [NSMutableDictionary dictionary];
         if (!sMissing) sMissing = [NSMutableSet set];
         if (lyrics) sFetched[ck] = lyrics;
         else [sMissing addObject:ck];
         FZLog("lyrics: %@ for %@ from %@ (%@)", lyrics ? @"synced lines" : @"none", songID, from, source);
         // Only if the song's choice hasn't changed meanwhile.
-        if ([FZRLyricsSourceForSong(songID) isEqualToString:source]) completion(lyrics);
+        if (![FZRLyricsSourceForSong(songID) isEqualToString:source]) return;
+        for (void (^callback)(FZSyncedLyrics *) in callbacks) callback(lyrics);
     };
     NSArray<NSString *> *keys;
     if ([source isEqualToString:FZRLyricsAutomatic]) {
@@ -203,5 +251,17 @@ void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZS
     } else {
         keys = @[source];
     }
-    askInTurn(keys, 0, songID, info, finish);
+    // The song as tagged, then (online sources only) as the sources name it, then without its length.
+    NSMutableArray<NSArray *> *passes = [NSMutableArray arrayWithObject:@[keys, info ?: @{}]];
+    NSMutableArray<NSString *> *online = [keys mutableCopy];
+    [online removeObject:@"server"];
+    if (online.count) {
+        NSDictionary *plain = relaxedInfo(info ?: @{}, 1);
+        if (![plain isEqualToDictionary:info ?: @{}]) [passes addObject:@[online, plain]];
+        // Without the length only where a source can search without one.
+        NSMutableArray *lengthless = [online mutableCopy];
+        [lengthless removeObjectsInArray:@[@"netease", @"kugou"]];
+        if (lengthless.count) [passes addObject:@[lengthless, relaxedInfo(info ?: @{}, 2)]];
+    }
+    runPasses(passes, 0, songID, finish);
 }

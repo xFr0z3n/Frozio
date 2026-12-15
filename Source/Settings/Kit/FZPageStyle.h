@@ -3,7 +3,7 @@
 
 UIColor *FZGrey(void);
 UIColor *FZGreen(void);
-// The redesign accent (fz.redesign.accent, default #37F200), for a tick or a stroke.
+// The redesign accent (fz.redesign.accent, default #07D2FF, Frozio's), for a tick or a stroke.
 UIColor *FZAccentMark(void);
 // A foreground that reads on FZAccentMark, black or white by its brightness.
 UIColor *FZOnAccent(void);

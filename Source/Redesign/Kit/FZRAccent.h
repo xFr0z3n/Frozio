@@ -11,4 +11,4 @@ extern NSNotificationName const FZRAccentDidChangeNotification;
 UIColor *FZRAccentColor(void);   // never nil
 NSString *FZRAccentLabel(void);  // "#RRGGBB" (or "Redesign green" for the default)
 void FZRPickAccent(void);        // the system colour picker over the top of the app, stored on the way out
-void FZRResetAccent(void);       // back to #37F200
+void FZRResetAccent(void);       // back to Frozio's default #07D2FF

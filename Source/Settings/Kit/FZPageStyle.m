@@ -66,7 +66,7 @@ void FZInsetForBars(UITableView *table) {
 // Frozio: redesign look only (docs/DECISIONS.md). The accent key is Frozio's; its default is the
 // redesign's own green #37F200 (docs/DESIGN_TOKENS.md, color.accent).
 NSString *const FZAccentKey = @"fz.redesign.accent";
-static const NSInteger kDefaultAccent = 0x37F200;
+static const NSInteger kDefaultAccent = 0x07D2FF;   // Frozio's default, as FZSettings registers it
 
 static UIColor *lookAccent(void) {
     NSInteger rgb = FZInt(FZAccentKey, kDefaultAccent);

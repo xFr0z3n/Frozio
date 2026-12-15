@@ -257,7 +257,7 @@ UIViewController *FZMakeSettingsPage(void) {
                                        ^NSString *{ return FZRAccentLabel(); }, ^{ FZRPickAccent(); });
     accent.symbol = @"paintpalette";
     accent.refreshOn = FZRAccentDidChangeNotification;
-    FZModRow *resetAccent = FZActionRow(@"Reset accent", @"Back to the redesign green #37F200.", ^{ FZRResetAccent(); });
+    FZModRow *resetAccent = FZActionRow(@"Reset accent", @"Back to Frozio's default, #07D2FF.", ^{ FZRResetAccent(); });
     resetAccent.symbol = @"arrow.counterclockwise";
 
     FZModRow *inNaviMus = FZOptionRow(@"Use accent in NaviMus",

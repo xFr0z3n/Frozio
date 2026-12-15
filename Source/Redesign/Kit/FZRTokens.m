@@ -38,7 +38,7 @@ UIColor *FZRTertiary(void) {
 
 // Read per call: the accent is stored as it is picked, and the colour row reads it the same way.
 UIColor *FZRAccent(void) {
-    return FZRAccentColor(); // never nil in Frozio: defaults to the redesign green #37F200
+    return FZRAccentColor(); // never nil in Frozio: defaults to Frozio's #07D2FF
 }
 
 NSInteger FZRAccentRGB(void) {

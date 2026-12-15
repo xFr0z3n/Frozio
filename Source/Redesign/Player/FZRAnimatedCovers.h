@@ -49,5 +49,20 @@ void FZRAnimatedCoverFor(NSString *artist, NSString *album, void (^completion)(N
 - (void)stop;
 @end
 
+/// The covers folder's videos, to pick one for an album by hand (FZRPlayer.m).
+@interface FZRCoverPicker : UITableViewController <UISearchResultsUpdating>
+@property (nonatomic, copy) void (^picked)(NSString *name);
+- (instancetype)initWithNames:(NSArray<NSString *> *)names chosen:(NSString *)chosen album:(NSString *)album;
+@end
+
+/// Every album of the library with the video it gets, to see and change them all in one place (Frozio settings →
+/// Animated covers → Albums and their videos).
+@interface FZRAnimatedCoversPage : UITableViewController <UISearchResultsUpdating>
+@end
+
+/// Downloads and prepares every album's video now, as opening each album would (progress in the settings row).
+void FZRAnimatedCoversDownloadAll(void (^completion)(NSUInteger ready, NSUInteger failed));
+extern NSNotificationName const FZRAnimatedCoversProgressNotification;
+
 @class FZModSection;
 FZModSection *FZRAnimatedCoversSection(void);
