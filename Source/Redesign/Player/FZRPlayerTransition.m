@@ -1,19 +1,18 @@
-// FZRPlayerTransition: the player grows out of the mini player and shrinks back into it (the user's request, build 73,
-// with YouTube Music's player as the example of "lightweight and clean"): the player is revealed through a rounded
-// window that grows from the mini bar to the screen as it fades in, while the mini player's cover flies to the player's
-// cover. Closing (the ⌄ or a swipe down) runs the same backwards, from wherever the swipe left the player.
+// FZRPlayerTransition: the player comes up out of the mini player and goes back into it, as YouTube Music's does (the
+// user's example of "lightweight, clean and professional", builds 73 and 87): the player slides up from the mini bar
+// while its contents fade in, and the cover lifts out of the mini player into its place. Closing, with the ⌄ or a
+// swipe down, is the same backwards; a swipe drives it with the finger and the close goes on from where it was let go.
+//
+// Driven frame by frame (FZRPlayerMorph, a display link setting one progress value): UIKit's animations of this
+// transition were cut to ~65 ms on the user's phone (device logs, builds 86 and 87), and a swipe needs the same
+// states as the animation anyway. A rounded window growing from the bar (builds 75 to 87) looked too heavy.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "Redesign/Player/FZRPlayer.h"
+#import "Redesign/FZRSnappy.h"
 #import "Redesign/Kit/FZRTokens.h"
+#import "Prefs/FZSettings.h"
 #import "Core/FZLog.h"
-
-@interface FZRPlayerAnimator : NSObject <UIViewControllerAnimatedTransitioning>
-@property (nonatomic) BOOL presenting;
-@end
-
-@interface FZRPlayerTransitionDelegate : NSObject <UIViewControllerTransitioningDelegate>
-@end
 
 // What the mini player and the player show, without knowing their classes here.
 static UIImageView *imageViewFor(id owner, NSString *selector) {
@@ -23,172 +22,179 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     return fn(owner, sel);
 }
 
+static CGFloat clamp01(CGFloat x) { return MAX(0, MIN(1, x)); }
+static CGFloat smooth(CGFloat from, CGFloat to, CGFloat x) {
+    CGFloat t = clamp01((x - from) / (to - from));
+    return t * t * (3 - 2 * t);
+}
+static CGFloat mix(CGFloat a, CGFloat b, CGFloat t) { return a + (b - a) * t; }
+static CGRect mixRect(CGRect a, CGRect b, CGFloat t) {
+    return CGRectMake(mix(a.origin.x, b.origin.x, t), mix(a.origin.y, b.origin.y, t), mix(a.size.width, b.size.width, t), mix(a.size.height, b.size.height, t));
+}
+
+static char kMorphKey;
+
+@interface FZRPlayerMorph ()
+@property (nonatomic, weak) UIView *view;
+@property (nonatomic, weak) UIView *mini;
+@property (nonatomic, weak) UIImageView *miniArt, *playerArt;
+@property (nonatomic, strong) UIImageView *flyer;
+@property (nonatomic) CGFloat travel;          // how far down the player goes: its top to the mini bar's top
+@property (nonatomic) CGRect artOpen, artClosed;
+@property (nonatomic) CGFloat radiusOpen, radiusClosed;
+@end
+
+@implementation FZRPlayerMorph {
+    CADisplayLink *_link;
+    CFTimeInterval _start, _duration;
+    CGFloat _from, _to;
+    BOOL _easeOut;
+    void (^_done)(void);
+}
+
++ (instancetype)morphFor:(UIViewController *)player {
+    FZRPlayerMorph *morph = objc_getAssociatedObject(player, &kMorphKey);
+    if (morph) return morph;
+    morph = [FZRPlayerMorph new];
+    UIView *view = player.view;
+    UIView *container = view.superview ?: view;
+    morph.view = view;
+    UIView *mini = FZRPlayerMiniBar();
+    BOOL miniShown = mini.window && !mini.hidden;
+    morph.mini = miniShown ? mini : nil;
+    CGFloat height = container.bounds.size.height;
+    CGRect miniFrame = miniShown ? [mini convertRect:mini.bounds toView:container] : CGRectMake(8, height - 150, container.bounds.size.width - 16, 56);
+    CGRect full = CGRectMake(0, 0, container.bounds.size.width, height);
+    morph.travel = MAX(80, CGRectGetMinY(miniFrame) - CGRectGetMinY(full));
+    UIImageView *miniArt = miniShown ? imageViewFor(mini, @"artworkView") : nil;
+    UIImageView *playerArt = imageViewFor(player, @"coverView");
+    BOOL artShown = playerArt.window && !playerArt.hidden && playerArt.alpha > 0.01 && playerArt.superview.alpha > 0.01;
+    if (miniArt.image && artShown) {
+        // The player's cover where it is with the player in place (whatever the swipe has done to the view).
+        CGAffineTransform transform = view.transform;
+        view.transform = CGAffineTransformIdentity;
+        morph.artOpen = [playerArt convertRect:playerArt.bounds toView:container];
+        view.transform = transform;
+        morph.artClosed = [miniArt convertRect:miniArt.bounds toView:container];
+        morph.radiusOpen = playerArt.layer.cornerRadius;
+        morph.radiusClosed = miniArt.layer.cornerRadius;
+        UIImageView *flyer = [[UIImageView alloc] initWithImage:playerArt.image ?: miniArt.image];
+        flyer.contentMode = UIViewContentModeScaleAspectFill;
+        flyer.clipsToBounds = YES;
+        flyer.layer.cornerCurve = kCACornerCurveContinuous;
+        [container addSubview:flyer];
+        morph.flyer = flyer;
+        morph.miniArt = miniArt;
+        morph.playerArt = playerArt;
+        playerArt.alpha = 0;
+        miniArt.alpha = 0;
+    }
+    objc_setAssociatedObject(player, &kMorphKey, morph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return morph;
+}
+
+// 0: the player in place. 1: gone into the mini bar.
+- (void)setProgress:(CGFloat)p {
+    _progress = p;
+    UIView *view = self.view;
+    view.transform = CGAffineTransformMakeTranslation(0, MAX(0, p) * self.travel);
+    // The player's contents are gone well before it reaches the bar, and back early when it comes up.
+    view.alpha = 1 - smooth(0.05, 0.75, p);
+    self.mini.alpha = smooth(0.55, 1, p);
+    if (self.flyer) {
+        CGFloat t = smooth(0, 1, p);
+        self.flyer.frame = mixRect(self.artOpen, self.artClosed, t);
+        self.flyer.layer.cornerRadius = mix(self.radiusOpen, self.radiusClosed, t);
+    }
+}
+
+- (void)animateTo:(CGFloat)target duration:(NSTimeInterval)duration completion:(void (^)(void))done {
+    [_link invalidate];
+    if ([[FZSettings defaults] boolForKey:FZKeySnappy]) duration *= 0.6;
+    _from = _progress;
+    _to = target;
+    _easeOut = target < _from;
+    _duration = MAX(0.05, duration * MAX(0.35, fabs(target - _from)));
+    _start = CACurrentMediaTime();
+    _done = [done copy];
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
+    if (@available(iOS 15.0, *)) _link.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    [self tick:_link];
+}
+
+- (void)tick:(CADisplayLink *)link {
+    CGFloat t = clamp01((CACurrentMediaTime() - _start) / _duration);
+    // Opening decelerates into place; closing eases in and out.
+    CGFloat eased = _easeOut ? 1 - pow(1 - t, 4) : (t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2);
+    [self setProgress:mix(_from, _to, eased)];
+    if (t < 1) return;
+    [_link invalidate];
+    _link = nil;
+    void (^done)(void) = _done;
+    _done = nil;
+    if (done) done();
+}
+
+- (void)end {
+    [_link invalidate];
+    _link = nil;
+    [self.flyer removeFromSuperview];
+    self.playerArt.alpha = 1;
+    self.miniArt.alpha = 1;
+    self.mini.alpha = 1;
+    self.view.alpha = 1;
+    self.view.transform = CGAffineTransformIdentity;
+}
+
++ (void)forget:(UIViewController *)player {
+    objc_setAssociatedObject(player, &kMorphKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+@end
+
+@interface FZRPlayerAnimator : NSObject <UIViewControllerAnimatedTransitioning>
+@property (nonatomic) BOOL presenting;
+@end
+
+@interface FZRPlayerTransitionDelegate : NSObject <UIViewControllerTransitioningDelegate>
+@end
+
 @implementation FZRPlayerAnimator
 
 - (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context {
-    return self.presenting ? 0.5 : 0.4;
+    return self.presenting ? 0.42 : 0.34;
 }
 
 - (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
     UIView *container = context.containerView;
     UIViewController *player = [context viewControllerForKey:self.presenting ? UITransitionContextToViewControllerKey : UITransitionContextFromViewControllerKey];
     UIView *view = player.view;
-    UIView *swiped = !self.presenting && view.superview.tag == FZRPlayerClipTag ? view.superview : nil;
-    CGRect full = self.presenting ? [context finalFrameForViewController:player] : swiped ? swiped.superview.bounds : view.frame;
-    if (self.presenting) {
-        view.frame = full;
-        [view layoutIfNeeded];
-    }
-    UIView *mini = FZRPlayerMiniBar();
-    BOOL miniShown = mini.window && !mini.hidden && mini.alpha > 0.01;
-    CGFloat width = container.bounds.size.width, height = container.bounds.size.height;
-    CGRect small = miniShown ? [mini convertRect:mini.bounds toView:container] : CGRectMake(8, height - 150, width - 16, 56);
-    CGFloat miniRadius = miniShown ? mini.layer.cornerRadius ?: 18 : 18;
-    CGFloat screenRadius = 44;
-
-    // The reveal: a rounded clip in the container that holds the player, growing from the mini bar to the screen
-    // while the player inside stays put. It was a mask view, and UIKit ended a mask's animations after ~60 ms of
-    // 500 (device trace, build 86): the player just appeared, and closed like a page (the user, builds 75 to 85).
-    // Closing after a swipe goes on from the window the swipe left (FZRPlayer's shrinkTowardMini:).
-    CGRect start = self.presenting ? small : full;
-    CGFloat startRadius = self.presenting ? miniRadius : 0;
-    UIView *clip = swiped;
-    if (clip) {
-        start = clip.frame;
-        startRadius = clip.layer.cornerRadius;
-        if (clip.superview != container) [container addSubview:clip];
-    } else {
-        clip = [UIView new];
-        clip.tag = FZRPlayerClipTag;
-        clip.clipsToBounds = YES;
-        clip.autoresizesSubviews = NO;   // the player keeps its size while the clip changes
-        clip.layer.cornerCurve = kCACornerCurveContinuous;
-        clip.frame = start;
-        clip.layer.cornerRadius = startRadius;
-        [container addSubview:clip];
-        [clip addSubview:view];
-    }
-    view.transform = CGAffineTransformIdentity;
-    view.frame = CGRectOffset(full, -start.origin.x, -start.origin.y);
-    CGRect end = self.presenting ? full : small;
-    CGFloat endRadius = self.presenting ? screenRadius : miniRadius;
-
-    // The flying cover: the mini player's picture to the player's, or back.
-    UIImageView *miniArt = imageViewFor(mini, @"artworkView");
-    UIImageView *playerArt = imageViewFor(player, @"coverView");
-    UIImageView *flyer = nil;
-    BOOL playerArtShown = playerArt.window && !playerArt.hidden && playerArt.alpha > 0.01 && playerArt.superview.alpha > 0.01;
-    CGRect flyerEnd = CGRectZero;
-    CGFloat flyerRadius = 0;
-    if (miniShown && miniArt.image && playerArtShown) {
-        CGRect from = [miniArt convertRect:miniArt.bounds toView:container];
-        // Where the player's cover is once the player fills the screen (the clip moves it while it runs).
-        CGRect to = CGRectOffset([playerArt convertRect:playerArt.bounds toView:view], full.origin.x, full.origin.y);
-        flyer = [[UIImageView alloc] initWithImage:playerArt.image ?: miniArt.image];
-        flyer.contentMode = UIViewContentModeScaleAspectFill;
-        flyer.clipsToBounds = YES;
-        flyer.layer.cornerCurve = kCACornerCurveContinuous;
-        flyer.frame = self.presenting ? from : to;
-        flyer.layer.cornerRadius = self.presenting ? miniArt.layer.cornerRadius : playerArt.layer.cornerRadius;
-        [container addSubview:flyer];
-        playerArt.alpha = 0;
-        miniArt.alpha = 0;
-        flyerEnd = self.presenting ? to : from;
-        flyerRadius = self.presenting ? playerArt.layer.cornerRadius : miniArt.layer.cornerRadius;
-    }
-
-    view.alpha = self.presenting ? 0 : 1;
-    if (miniShown) mini.alpha = self.presenting ? 1 : 0;
     BOOL presenting = self.presenting;
-    NSTimeInterval duration = [self transitionDuration:context];
+    if (presenting) {
+        view.frame = [context finalFrameForViewController:player];
+        [container addSubview:view];
+        [view layoutIfNeeded];
+        [FZRPlayerMorph forget:player];
+    }
+    FZRPlayerMorph *morph = [FZRPlayerMorph morphFor:player];   // a swipe's, when closing after one
+    if (presenting) [morph setProgress:1];
     CFTimeInterval began = CACurrentMediaTime();
-    FZLog("player transition: %@ mini %d flyer %d, window speed %.1f", presenting ? @"open" : @"close", miniShown, flyer != nil,
-          container.window.layer.speed);
-    // Core Animation, not UIKit: every UIKit animation of this transition (property animator, plain or with a
-    // spring) was finished by UIKit after ~65 ms of 400-500 on the user's phone (device logs, builds 86 and 87), so
-    // the player just appeared and vanished. Explicit layer animations run their full length.
-    __block BOOL finished = NO;
-    void (^finish)(void) = ^{
-        if (finished) return;
-        finished = YES;
-        BOOL cancelled = context.transitionWasCancelled;
-        FZLog("player transition: %@ done after %.0f ms", presenting ? @"open" : @"close", (CACurrentMediaTime() - began) * 1000);
-        [flyer removeFromSuperview];
-        playerArt.alpha = 1;
-        miniArt.alpha = 1;
-        view.alpha = 1;
-        [view.layer removeAnimationForKey:@"fz.fade"];
-        [mini.layer removeAnimationForKey:@"fz.fade"];
-        BOOL stays = presenting != cancelled;   // the player is on screen afterwards
-        if (stays) {
-            [container addSubview:view];
-            view.frame = full;
-        } else {
-            [view removeFromSuperview];
-        }
-        [clip removeFromSuperview];
-        if (miniShown) mini.alpha = 1;   // behind the open player it isn't seen; back once the player has gone
-        [context completeTransition:!cancelled];
-    };
-    CAMediaTimingFunction *curve = presenting ? [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.25 :1]
-                                              : [CAMediaTimingFunction functionWithControlPoints:0.4 :0 :0.2 :1];
-    void (^move)(CALayer *, NSString *, id, id) = ^(CALayer *layer, NSString *key, id from, id to) {
-        CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:key];
-        animation.fromValue = from;
-        animation.toValue = to;
-        animation.duration = duration;
-        animation.timingFunction = curve;
-        [layer addAnimation:animation forKey:[@"fz." stringByAppendingString:key]];
-    };
-    void (^frame)(UIView *, CGRect, CGRect) = ^(UIView *v, CGRect from, CGRect to) {
-        v.frame = to;
-        move(v.layer, @"position", [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(from), CGRectGetMidY(from))],
-             [NSValue valueWithCGPoint:CGPointMake(CGRectGetMidX(to), CGRectGetMidY(to))]);
-        if (!CGSizeEqualToSize(from.size, to.size)) {
-            move(v.layer, @"bounds.size", [NSValue valueWithCGSize:from.size], [NSValue valueWithCGSize:to.size]);
-        }
-    };
-    void (^fade)(CALayer *, CGFloat, CGFloat, double, double) = ^(CALayer *layer, CGFloat from, CGFloat to, double start, double length) {
-        CAKeyframeAnimation *animation = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        animation.values = @[@(from), @(from), @(to), @(to)];
-        animation.keyTimes = @[@0, @(start), @(start + length), @1];
-        animation.duration = duration;
-        [layer addAnimation:animation forKey:@"fz.fade"];
-    };
-    CGRect flyerStart = flyer.frame;
-    CGFloat flyerStartRadius = flyer.layer.cornerRadius;
+    FZLog("player transition: %@ from %.2f, cover %d", presenting ? @"open" : @"close", morph.progress, morph.flyer != nil);
     void (^run)(void) = ^{
-        if (finished) return;
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        [CATransaction setCompletionBlock:finish];
-        frame(clip, start, end);
-        clip.layer.cornerRadius = endRadius;
-        move(clip.layer, @"cornerRadius", @(startRadius), @(endRadius));
-        frame(view, CGRectOffset(full, -start.origin.x, -start.origin.y), CGRectOffset(full, -end.origin.x, -end.origin.y));
-        if (flyer) {
-            frame(flyer, flyerStart, flyerEnd);
-            flyer.layer.cornerRadius = flyerRadius;
-            move(flyer.layer, @"cornerRadius", @(flyerStartRadius), @(flyerRadius));
-        }
-        // The player fades in over the first part of opening and out over the last part of closing.
-        view.alpha = presenting ? 1 : 0;
-        fade(view.layer, presenting ? 0 : 1, presenting ? 1 : 0, presenting ? 0 : 0.45, 0.55);
-        if (miniShown) {
-            mini.alpha = presenting ? 0 : 1;
-            fade(mini.layer, presenting ? 1 : 0, presenting ? 0 : 1, presenting ? 0 : 0.5, 0.5);
-        }
-        [CATransaction commit];
-        // Should the completion never come (the layers taken away), the transition still ends.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((duration + 0.5) * NSEC_PER_SEC)), dispatch_get_main_queue(), finish);
+        [morph animateTo:presenting ? 0 : 1 duration:[self transitionDuration:context] completion:^{
+            BOOL cancelled = context.transitionWasCancelled;
+            [morph end];
+            [FZRPlayerMorph forget:player];
+            if (!presenting && !cancelled) [view removeFromSuperview];
+            FZLog("player transition: %@ done after %.0f ms", presenting ? @"open" : @"close", (CACurrentMediaTime() - began) * 1000);
+            [context completeTransition:!cancelled];
+        }];
     };
-    // Started a frame later: the player's first frame (its field, the cover video, the lyrics) is heavy, and started in
-    // the same commit the grow could run while that frame was still being drawn. The first frame goes out showing the
-    // mini bar's shape, and the grow follows.
+    if (!presenting) { run(); return; }
+    // Opening starts a frame later: the player's first frame (its field, the cover video, the lyrics) is heavy, and
+    // the movement would otherwise run while it's still being drawn.
     [CATransaction flush];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_async(dispatch_get_main_queue(), run);
-    });
+    dispatch_async(dispatch_get_main_queue(), ^{ dispatch_async(dispatch_get_main_queue(), run); });
 }
 @end
 

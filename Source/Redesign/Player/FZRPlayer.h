@@ -41,8 +41,16 @@ void FZRInstallPlayer(void);
 /// Whether the rebuilt player is in use now (the redesign on at launch and the switch on).
 BOOL FZRPlayerActive(void);
 void FZRInstallMenuGuard(void);
-// The rounded clip the player sits in while it's swiped down and while it opens and closes.
-static const NSInteger FZRPlayerClipTag = 0x46AC;
+// The player between in place (0) and gone into the mini bar (1): the open and close animation, and a swipe down.
+@interface FZRPlayerMorph : NSObject
+@property (nonatomic, readonly) CGFloat progress;
+@property (nonatomic, readonly) CGFloat travel;   // points the player moves down between 0 and 1
++ (instancetype)morphFor:(UIViewController *)player;   // the player's current one, or a new one from where things are
++ (void)forget:(UIViewController *)player;
+- (void)setProgress:(CGFloat)progress;
+- (void)animateTo:(CGFloat)progress duration:(NSTimeInterval)duration completion:(void (^)(void))completion;
+- (void)end;   // everything back as it was (the cover in its place, the mini bar shown)
+@end
 
 /// The tab bar controller Frozio's mini player sits on, and that bar (nil before the first song).
 UITabBarController *FZRPlayerTabs(void);
