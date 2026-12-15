@@ -100,30 +100,9 @@ static void styleChips(UIView *header) {
             if (above) [header insertSubview:holder aboveSubview:above]; else [header insertSubview:holder atIndex:0];
         }
         CGRect frame = [fill convertRect:fill.bounds toLayer:header.layer];
-        CGFloat side = MIN(frame.size.width, frame.size.height);
-        // A year is wider than SwiftUI's round chip ("2026" ran past its circle; the user's screenshot, build 101):
-        // the glass becomes a capsule 10 pt wider than the text on each side, from the chip's left edge, and the text
-        // moves to its middle.
-        UIView *text = nil;
-        CGFloat textWidth = 0;
-        for (UIView *sub in header.subviews) {
-            if (sub == holder || sub.layer == fill || [NSStringFromClass(sub.class) containsString:@"BackgroundView"]) continue;
-            if (sub.layer.sublayers && [sub.layer.sublayers containsObject:fill]) continue;
-            CGRect untransformed = sub.layer.frame;
-            if (!CGAffineTransformIsIdentity(sub.transform)) untransformed = CGRectOffset(untransformed, -sub.transform.tx, 0);
-            if (!CGRectIntersectsRect(untransformed, frame)) continue;
-            CGFloat width = 0;
-            for (UIView *drawn in sub.subviews) width = MAX(width, drawn.bounds.size.width);
-            if (width > textWidth) { textWidth = width; text = sub; }
-        }
-        CGFloat wide = MAX(side, ceil(textWidth) + 20);
-        frame.size.width = wide;
         if (!CGRectEqualToRect(holder.frame, frame)) holder.frame = frame;
-        if (text) {
-            CGAffineTransform shift = CGAffineTransformMakeTranslation((wide - side) / 2, 0);
-            if (!CGAffineTransformEqualToTransform(text.transform, shift)) text.transform = shift;
-        }
-        UIView *shape = FZRGlassCapsuleInside(holder, &kChipShapeKey, holder.bounds.size, NO);
+        CGFloat side = MIN(frame.size.width, frame.size.height);
+        UIView *shape = FZRGlassInside(holder, &kChipShapeKey, side);
         shape.layer.borderWidth = 1;   // as the bar buttons' circles before iOS 26
         shape.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.12].CGColor;
         shape.layer.cornerRadius = side / 2;

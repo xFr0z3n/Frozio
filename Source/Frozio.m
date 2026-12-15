@@ -18,6 +18,7 @@
 #import "Redesign/FZNaviMusTint.h"
 #import "Redesign/FZRAppLook.h"
 #import "Redesign/FZRTabOrder.h"
+void FZRInstallArtistChevrons(void);
 #import "Redesign/FZRNaviMusControls.h"
 #import "Redesign/Player/FZRPlayer.h"
 #import "Redesign/FZRLibrarySorts.h"
@@ -66,6 +67,7 @@ __attribute__((constructor)) static void FrozioInit(void) {
             FZRInstallLightAccentText();   // NaviMus's selected chips stay readable on a white accent
         }
         if (!safeLaunch) FZRInstallTabOrder();   // the tab bar's buttons in the user's order
+        if (!safeLaunch) FZRInstallArtistChevrons();   // no ">" on artist rows
         // Frozio settings: always available (it's how every other toggle is reached).
         FZRegisterPages();
         FZInstallSettingsEntry();
