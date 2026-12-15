@@ -97,7 +97,10 @@ static char kMorphKey;
 - (void)setProgress:(CGFloat)p {
     _progress = p;
     UIView *view = self.view;
-    view.transform = CGAffineTransformMakeTranslation(0, MAX(0, p) * self.travel);
+    // Opening, the player's background is up well before the cover lands (it trailed behind; the user, build 88).
+    // A swipe keeps the player under the finger.
+    CGFloat lift = _link && _easeOut ? pow(MAX(0, p), 1.8) : MAX(0, p);
+    view.transform = CGAffineTransformMakeTranslation(0, lift * self.travel);
     // The player's contents are gone well before it reaches the bar, and back early when it comes up.
     view.alpha = 1 - smooth(0.05, 0.75, p);
     self.mini.alpha = smooth(0.55, 1, p);
@@ -110,7 +113,13 @@ static char kMorphKey;
 
 - (void)animateTo:(CGFloat)target duration:(NSTimeInterval)duration completion:(void (^)(void))done {
     [_link invalidate];
-    if ([[FZSettings defaults] boolForKey:FZKeySnappy]) duration *= 0.6;
+    _link = nil;
+    // Snappy: no animation at all, the player is simply there or gone (the user, build 88).
+    if ([[FZSettings defaults] boolForKey:FZKeySnappy]) {
+        [self setProgress:target];
+        if (done) done();
+        return;
+    }
     _from = _progress;
     _to = target;
     _easeOut = target < _from;
@@ -162,7 +171,7 @@ static char kMorphKey;
 @implementation FZRPlayerAnimator
 
 - (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context {
-    return self.presenting ? 0.42 : 0.34;
+    return self.presenting ? 0.32 : 0.26;
 }
 
 - (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
@@ -190,7 +199,7 @@ static char kMorphKey;
             [context completeTransition:!cancelled];
         }];
     };
-    if (!presenting) { run(); return; }
+    if (!presenting || [[FZSettings defaults] boolForKey:FZKeySnappy]) { run(); return; }
     // Opening starts a frame later: the player's first frame (its field, the cover video, the lyrics) is heavy, and
     // the movement would otherwise run while it's still being drawn.
     [CATransaction flush];

@@ -1937,7 +1937,7 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
             } else {
                 FZRPlayerMorph *morph = [FZRPlayerMorph morphFor:self];
                 __weak typeof(self) weakSelf = self;
-                [morph animateTo:0 duration:0.3 completion:^{
+                [morph animateTo:0 duration:0.22 completion:^{
                     [morph end];
                     if (weakSelf) [FZRPlayerMorph forget:weakSelf];
                 }];
