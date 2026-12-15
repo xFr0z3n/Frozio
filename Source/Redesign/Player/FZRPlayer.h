@@ -40,6 +40,9 @@ void FZRInstallPlayer(void);
 
 /// Whether the rebuilt player is in use now (the redesign on at launch and the switch on).
 BOOL FZRPlayerActive(void);
+void FZRInstallMenuGuard(void);
+// The rounded clip the player sits in while it's swiped down and while it opens and closes.
+static const NSInteger FZRPlayerClipTag = 0x46AC;
 
 /// The tab bar controller Frozio's mini player sits on, and that bar (nil before the first song).
 UITabBarController *FZRPlayerTabs(void);
