@@ -54,7 +54,6 @@ NSString *const FZRKeyExplicitBadge = @"fz.redesign.explicitBadge";   // the E b
 // chroma.pw's Artwork: 0 Cover Art, 1 Animated, 2 Visualizer, 3 Auto (an animated cover when there is one).
 static NSString *const kArtworkKey = @"fz.redesign.player.artwork";
 // An animated cover fills the whole screen behind the player (on), or stays in the cover's window (off).
-static NSString *const kAnimatedFullScreenKey = @"fz.redesign.player.animatedFullScreen";
 static NSString *const kLyricsShadersKey = @"fz.redesign.lyrics.shaders";   // chroma.pw's Lyrics → Lyrics shaders (off)
 typedef NS_ENUM(NSInteger, FZRArtworkMode) { FZRArtworkCover = 0, FZRArtworkAnimated, FZRArtworkVisualizer, FZRArtworkAuto };
 
@@ -1782,7 +1781,7 @@ static const NSTimeInterval kRest = 4;
 - (void)showAnimatedFile:(NSURL *)file {
     NSString *album = string(FZNowPlayingInfo()[MPMediaItemPropertyAlbumTitle]);
     FZRAnimatedCoverMode albumMode = FZRAnimatedCoverModeFor(album);
-    BOOL fullWanted = albumMode == FZRAnimatedCoverFull || (albumMode != FZRAnimatedCoverWindow && FZEnabled(kAnimatedFullScreenKey));
+    BOOL fullWanted = albumMode == FZRAnimatedCoverFull || (albumMode != FZRAnimatedCoverWindow && FZEnabled(FZRKeyAnimatedFullScreen));
     BOOL full = file && fullWanted;
     if (file && !full) [_animated playFile:file]; else [_animated stop];
     if (full) [_animatedBackdrop playFile:file]; else [_animatedBackdrop stop];
@@ -1801,7 +1800,7 @@ static const NSTimeInterval kRest = 4;
 }
 
 - (void)setAnimatedFullScreen:(BOOL)on {
-    FZSetEnabled(kAnimatedFullScreenKey, on);
+    FZSetEnabled(FZRKeyAnimatedFullScreen, on);
     _animatedAlbum = nil;
     [self updateArtwork];
 }
@@ -1853,7 +1852,7 @@ static const NSTimeInterval kRest = 4;
     NSString *album = string(FZNowPlayingInfo()[MPMediaItemPropertyAlbumTitle]);
     if (album.length && FZRAnimatedCoversConfigured()) {
         FZRAnimatedCoverMode albumMode = FZRAnimatedCoverModeFor(album);
-        BOOL globalFull = FZEnabled(kAnimatedFullScreenKey);
+        BOOL globalFull = FZEnabled(FZRKeyAnimatedFullScreen);
         NSArray *titles = @[globalFull ? @"Full screen (default)" : @"In the cover window (default)", @"Full screen", @"In the cover window", @"Still cover"];
         NSArray *symbols = @[@"circle.dashed", @"arrow.up.left.and.arrow.down.right", @"square", @"photo"];
         NSMutableArray *albumItems = [NSMutableArray array];
@@ -2318,7 +2317,7 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *shrink = FZWithSymbol(FZSwitchRow(@"Smaller cover while paused", nil, FZRKeyPlayerShrink), @"arrow.down.right.and.arrow.up.left");
     FZModRow *explicitBadge = FZWithSymbol(FZSwitchRow(@"E for explicit songs", @"Before the artist, in the player and on album and playlist pages.", FZRKeyExplicitBadge), @"e.square.fill");
     FZModRow *thermal = FZWithSymbol(FZSwitchRow(@"Slow down when the phone is warm", @"Fluid artwork and the Visualizer draw less often when the phone gets warm, and stop when it's hot. Off keeps them at full speed.", FZRKeyThermal), @"thermometer.medium");
-    FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", kAnimatedFullScreenKey), @"arrow.up.left.and.arrow.down.right");
+    FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", FZRKeyAnimatedFullScreen), @"arrow.up.left.and.arrow.down.right");
     return @[
         FZNotedSection(@"Rebuilt player", @[rebuilt], @"Applies right away."),
         FZSection(@"Mini player", @[miniPlay, miniPrevious, miniNext, miniAirPlay, miniDownload, miniDownloadInstead, miniProgress, miniRound, miniSwipe]),

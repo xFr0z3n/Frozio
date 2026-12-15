@@ -1,0 +1,21 @@
+name: Checks
+
+# Fast rules on every pull request, on Linux (no waiting for a Mac): scripts/check-repo.py.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: Repository rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - name: Repository rules
+        run: python3 scripts/check-repo.py
+      - name: Workflows parse
+        run: python3 -c "import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]; print('ok')" .github/workflows/*.yml

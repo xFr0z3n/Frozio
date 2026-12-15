@@ -774,7 +774,7 @@ static void askForFolder(void) {
 
 NSNotificationName const FZRAnimatedCoversProgressNotification = @"FZRAnimatedCoversProgressNotification";
 static NSString *const kAppliedKey = @"fz.animatedCovers.applied";   // [{album, artist, id, coverArt, file}], the last look
-static NSString *const kFullScreenKey = @"fz.redesign.player.animatedFullScreen";   // FZRPlayer.m's
+NSString *const FZRKeyAnimatedFullScreen = @"fz.redesign.player.animatedFullScreen";
 
 static BOOL sWorking;
 static NSUInteger sDone, sTotal, sFailed;
@@ -903,7 +903,7 @@ static NSString *modeName(FZRAnimatedCoverMode mode) {
         case FZRAnimatedCoverFull: return @"Full screen";
         case FZRAnimatedCoverWindow: return @"In the cover window";
         case FZRAnimatedCoverStill: return @"Still cover";
-        default: return [[FZSettings defaults] boolForKey:kFullScreenKey] ? @"Full screen (default)" : @"In the cover window (default)";
+        default: return [[FZSettings defaults] boolForKey:FZRKeyAnimatedFullScreen] ? @"Full screen (default)" : @"In the cover window (default)";
     }
 }
 
@@ -1002,7 +1002,7 @@ static UIImage *posterFor(NSDictionary<NSString *, NSURL *> *files, NSString *na
     if (path.section == 0) {
         if (path.row == 0) {
             cell.textLabel.text = @"Show videos";
-            cell.detailTextLabel.text = [[FZSettings defaults] boolForKey:kFullScreenKey] ? @"Full screen behind the player" : @"In the cover window";
+            cell.detailTextLabel.text = [[FZSettings defaults] boolForKey:FZRKeyAnimatedFullScreen] ? @"Full screen behind the player" : @"In the cover window";
             cell.imageView.image = [UIImage systemImageNamed:@"rectangle.expand.vertical"];
         } else {
             cell.textLabel.text = sWorking ? @"Downloading…" : @"Download every video now";
@@ -1040,7 +1040,7 @@ static UIImage *posterFor(NSDictionary<NSString *, NSURL *> *files, NSString *na
     UITableViewCell *cell = [table cellForRowAtIndexPath:path];
     if (path.section == 0) {
         if (path.row == 0) {
-            [[FZSettings defaults] setBool:![[FZSettings defaults] boolForKey:kFullScreenKey] forKey:kFullScreenKey];
+            [[FZSettings defaults] setBool:![[FZSettings defaults] boolForKey:FZRKeyAnimatedFullScreen] forKey:FZRKeyAnimatedFullScreen];
             [NSNotificationCenter.defaultCenter postNotificationName:FZRAnimatedCoversDidChangeNotification object:nil];
             _changed = YES;
             [table reloadData];

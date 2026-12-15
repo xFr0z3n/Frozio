@@ -1,4 +1,5 @@
 name: Build, inject, sign and release Frozio
+run-name: "Build ${{ github.ref_name }} on ${{ inputs.runner || 'macos-latest' }} (try ${{ inputs.try || '1' }})"
 
 on:
   workflow_dispatch:
@@ -23,6 +24,17 @@ on:
         required: true
         default: true
         type: boolean
+      runner:
+        description: "Mac to build on (the watchdog moves to the next one when GitHub has none free)"
+        required: false
+        default: macos-latest
+        type: choice
+        options: [macos-latest, macos-26-intel, macos-15]
+      try:
+        description: "Which try this is (set by the watchdog)"
+        required: false
+        default: "1"
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -39,7 +51,8 @@ env:
 jobs:
   build:
     name: Build and sign
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
@@ -47,12 +60,19 @@ jobs:
           path: main
 
       - name: Install dependencies
-        run: brew install make ldid
+        run: brew install make ldid ccache
       - name: Set PATH and THEOS
         run: |
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
           echo "THEOS=$GITHUB_WORKSPACE/theos" >> "$GITHUB_ENV"
 
+      - name: Cache compiled objects (ccache)
+        uses: actions/cache@v5.0.3
+        with:
+          path: ~/.ccache
+          key: ccache-${{ inputs.runner || 'macos-latest' }}-${{ inputs.debug }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ inputs.runner || 'macos-latest' }}-${{ inputs.debug }}-
       - name: Cache Theos
         id: theos
         uses: actions/cache@v5.0.3
@@ -88,7 +108,17 @@ jobs:
         working-directory: main
         run: |
           DBG=0; [ "${{ inputs.debug }}" = "true" ] && DBG=1
-          make clean all FINALPACKAGE=1 FROZIO_DEBUG=$DBG
+          export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=500M CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_NOHASHDIR=1
+          # The same clang Theos runs (`xcrun -sdk iphoneos clang`), by path so ccache knows it, with the SDK xcrun would set.
+          CC="$(xcrun -sdk iphoneos -f clang)"; CXX="$(xcrun -sdk iphoneos -f clang++)"
+          # Compiled objects come from ccache when the source didn't change; if that build fails for any reason,
+          # it is built again plainly so ccache can never be the cause of a failed build.
+          if command -v ccache >/dev/null && SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)" make clean all FINALPACKAGE=1 FROZIO_DEBUG=$DBG TARGET_CC="ccache $CC" TARGET_CXX="ccache $CXX"; then
+            ccache --show-stats | head -12 || true
+          else
+            echo "::warning::Build with ccache failed; building without it."
+            make clean all FINALPACKAGE=1 FROZIO_DEBUG=$DBG
+          fi
           # Exclude the dSYM: it contains a DWARF file also named Frozio.dylib (MH_DSYM, filetype 10),
           # which dyld refuses ("unloadable mach-o file type 10"); build r3 shipped that by mistake.
           DYLIB="$(find .theos/obj -name Frozio.dylib -type f -not -path '*.dSYM/*' | head -n1)"
@@ -365,3 +395,50 @@ jobs:
         run: |
           [ -n "$KC" ] && security delete-keychain "$KC" || true
           rm -f "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/cert.p12"
+
+  # GitHub sometimes has no Mac free for a long time and cancels the queued job after about 15 minutes (builds 100
+  # and 101: four tries each). After Retrine's runner watchdog (github.com/oneulddu/Retrine, GPL-3.0): if the build
+  # is still waiting for a Mac after 5 minutes, start the same build on the next kind of Mac; the new run cancels
+  # this one (concurrency above). Up to 4 tries.
+  watchdog:
+    name: Mac watchdog
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+    steps:
+      - name: Move to another Mac if none is free
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          REF: ${{ github.ref_name }}
+          RUNNER: ${{ inputs.runner || 'macos-latest' }}
+          TRY: ${{ inputs.try || '1' }}
+          IPA_URL: ${{ inputs.ipa_url }}
+          IPA_ASSET: ${{ inputs.ipa_asset }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          DEBUG: ${{ inputs.debug }}
+        run: |
+          [ -n "$IPA_URL" ] && echo "::add-mask::$IPA_URL"
+          case "$RUNNER" in macos-latest) NEXT=macos-26-intel ;; macos-26-intel) NEXT=macos-15 ;; *) NEXT=macos-latest ;; esac
+          LIMIT=300; END=$((SECONDS + 25 * 60))
+          while [ $SECONDS -lt $END ]; do
+            JOB="$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
+              -q '.jobs[] | select(.name=="Build and sign") | "\(.status) \(.runner_id // 0) \(.created_at)"')"
+            read -r STATUS RUNNER_ID CREATED <<< "$JOB"
+            if [ -z "$STATUS" ]; then sleep 15; continue; fi
+            if [ "$STATUS" != "queued" ] || [ "${RUNNER_ID:-0}" != "0" ]; then
+              echo "The build got a Mac ($STATUS)."; exit 0
+            fi
+            AGE=$(( $(date -u +%s) - $(date -u -d "$CREATED" +%s) ))
+            if [ $AGE -ge $LIMIT ]; then
+              if [ "$TRY" -ge 4 ]; then echo "::warning::No Mac after $TRY tries; leaving this run waiting."; exit 0; fi
+              echo "::warning::No $RUNNER Mac after ${AGE}s; starting try $((TRY + 1)) on $NEXT."
+              gh workflow run build.yml --repo "$REPO" --ref "$REF" -f runner="$NEXT" -f try="$((TRY + 1))" \
+                -f debug="$DEBUG" -f display_name="$DISPLAY_NAME" -f ipa_asset="$IPA_ASSET" -f ipa_url="$IPA_URL"
+              exit 0
+            fi
+            sleep 20
+          done
