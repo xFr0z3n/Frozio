@@ -194,6 +194,21 @@ static CGFloat baseX(UIView *item, UINavigationBar *bar) {
 
 static void styleBar(UINavigationBar *bar);
 
+// SwiftUI may draw an item's text a moment after the bar laid it out, with no layout of its own after that: a sheet's
+// "Select" stayed without its capsule beside "Dismiss" (device, build 91). An item that looked empty is looked at
+// again a few times shortly after; an empty slot that stays empty stops being asked about.
+static char kRecheckKey;
+static void recheckSoon(UIView *item, UINavigationBar *bar) {
+    NSInteger tries = [objc_getAssociatedObject(item, &kRecheckKey) integerValue];
+    if (tries >= 4) return;
+    objc_setAssociatedObject(item, &kRecheckKey, @(tries + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UINavigationBar *weakBar = bar;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * (tries + 1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UINavigationBar *again = weakBar;
+        if (again) FZRStyleBarButtons(again);
+    });
+}
+
 void FZRStyleBarButtons(UINavigationBar *bar) {
     static BOOL styling;
     if (styling || !FZRRedesignActive() || !bar.window || isFrozioBar(bar)) return;
@@ -259,7 +274,9 @@ static void styleBar(UINavigationBar *bar) {
         for (NSUInteger i = 0; i < group.count; i++) {
             FZRBarRole role = roleOf(group[i], lead && i == 0, bar);
             [roles addObject:@(role)];
-            [empty addObject:@(role != FZRBarRoleBack && !drawsSomething(group[i]))];
+            BOOL blank = role != FZRBarRoleBack && !drawsSomething(group[i]);
+            [empty addObject:@(blank)];
+            if (blank) recheckSoon(group[i], bar);
             anyCircle = anyCircle || (glass && circleFor(role));
         }
         CGFloat edge = lead ? 16 : width - 16;

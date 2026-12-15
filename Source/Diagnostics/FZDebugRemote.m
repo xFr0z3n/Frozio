@@ -242,6 +242,8 @@ static Reply screenshot(double scale, double quality, NSString *mode) {
             }];
             return (Reply){ UIImageJPEGRepresentation(small, quality), @"image/jpeg", 200 };
         }
+        static BOOL told;
+        if (!told) { told = YES; FZLog("debug remote: no screen capture here (%@); windows drawn instead, without blur or blend", capture ? @"it gave nothing" : @"not found"); }
     }
     UIWindowScene *scene = keyWindow().windowScene;
     CGRect bounds = scene.coordinateSpace.bounds;

@@ -559,3 +559,27 @@ lyrics taking over the player, haptics, pages fading in at once; only the first 
 - Harness: `-FZHarnessDemoSong "title|artist|seconds" -FZHarnessDemoAt <s> -FZHarnessOpenLyrics YES` plays a real song
   (online sources answer) and opens the lyrics. Checked with Blinding Lights: Musixmatch's 35 word-timed lines sweep,
   and the intro break shows its dots before "Yeah".
+
+## Build 92: build 91 on the phone, fixes (`fix/lyrics-settings-live`, PR #70, 2026-12-15)
+
+Build 91 tried on the phone (iOS 17.5.1): line-synced lyrics, BiniLyrics' word-timed lines (Yeat's COCOON), a tap on a
+line seeking, the queue, shuffle and playlist Edit all work. Fixed:
+
+- **Word fill**: a line's row reached one feather (0.7 × the font size) below itself, so the next row's top half lit
+  with the row being sung. Only the last row of a line reaches below itself now (for its glow).
+- **Lyrics choices** (word by word, simulate, translation, pronunciation, style) changed anywhere, Frozio's settings
+  included, rebuild the lines: checked once a second while they're shown, and on every song. Before, the rows were kept
+  per song. Their display link pauses while the lyrics are hidden.
+- **Menus**: while a ⋯ menu is up only NaviMus's band (what SwiftUI rebuilds for Edit) is unmasked, not its visible
+  mini player card, which showed under Frozio's for as long as the menu was up.
+- **White pills** (the artist page's Play stayed empty): their labels are now drawn dark by a colour matrix filter
+  instead of difference blend, which blends only with what's in the label's own render group.
+- **Bar buttons**: an item that looked empty (SwiftUI draws its text a moment later) is looked at again a few times
+  shortly after; a sheet's "Select" had no capsule beside "Dismiss".
+- **Player ⋯**: no greyed AutoMix and Music Haptics placeholders (NaviMus has neither).
+- **Wording**: settings descriptions no longer name other tweaks; the taurus credit stays on the Licenses page.
+- **CI**: `macos-latest` (macos-15 jobs sat queued for an hour on 2026-12-15).
+- **Debug screenshots** (`fzr shot`): when UIKit's screen capture isn't available they're drawn from the windows,
+  which leaves out blur, blend modes and masked corners. Inset grouped cards then look rounded on every corner of a
+  section's first and last rows, and the tab and nav bars look see-through: neither is real. The log says which way the
+  shot was taken.

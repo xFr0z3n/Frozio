@@ -195,12 +195,17 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     }
     if (CGRectIsNull(row)) { [self showLit]; return; }
     CGFloat width = self.bounds.size.width;
+    // Only the last row reaches on below itself (its glow); any other stops where the next begins, or the next
+    // row's top half lit with it (device, build 91).
+    CGFloat bottom = 0;
+    for (NSValue *value in rects) if (!CGRectIsNull(value.CGRectValue)) bottom = MAX(bottom, CGRectGetMaxY(value.CGRectValue));
+    CGFloat height = CGRectGetMaxY(row) >= bottom - 0.5 ? row.size.height + _feather : row.size.height;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _mask.frame = self.bounds;
     _above.frame = CGRectMake(-_feather, -_feather, width + 2 * _feather, row.origin.y + _feather);
-    _row.frame = CGRectMake(-_feather, row.origin.y, MAX(0, cursor - _feather / 2 + _feather), row.size.height + _feather);
-    _edge.frame = CGRectMake(cursor - _feather / 2, row.origin.y, _feather, row.size.height + _feather);
+    _row.frame = CGRectMake(-_feather, row.origin.y, MAX(0, cursor - _feather / 2 + _feather), height);
+    _edge.frame = CGRectMake(cursor - _feather / 2, row.origin.y, _feather, height);
     [CATransaction commit];
     if (_lit.layer.mask != _mask) _lit.layer.mask = _mask;
     _lit.hidden = NO;

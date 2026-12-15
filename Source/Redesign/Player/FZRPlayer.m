@@ -237,6 +237,8 @@ static const CGFloat kThumbSide = 72, kThumbGap = 16, kTitleGap = 12, kLyricsTop
     FZRLyricsStyle *_style;
     FZSyncedLyrics *_lyrics;
     NSString *_song;
+    NSString *_choices;                   // the word-by-word, translation and pronunciation choices the rows were built with
+    CFTimeInterval _choicesChecked;
     NSArray<FZRLyricRow *> *_rows;
     NSMutableArray<UIView *> *_lines;     // each row's own view, which takes the blur (SGRKaraokeLineView's way)
     NSInteger _current;
@@ -286,8 +288,15 @@ static UILabel *extraLabel(NSString *text, NSInteger tag) {
     return label;
 }
 
+static NSString *FZRLyricsChoices(void) {
+    return [NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
+            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""];
+}
+
 - (BOOL)showSong:(NSString *)songID {
-    if (songID && [songID isEqualToString:_song] && _lyrics && _rows.count) return YES;
+    NSString *choices = FZRLyricsChoices();
+    if (songID && [songID isEqualToString:_song] && _lyrics && _rows.count && [choices isEqualToString:_choices]) return YES;
+    _choices = choices;
     _song = [songID copy];
     _lyrics = songID ? FZRKnownLyrics(songID) : nil;
     for (UIView *line in _lines) [line removeFromSuperview];
@@ -514,10 +523,22 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     if (!self.window) return;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step)];
     _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+    _link.paused = self.hidden;
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+// No frames while the lyrics are hidden (the queue or the cover shown): the link ran at 60 fps for nothing.
+- (void)setHidden:(BOOL)hidden {
+    [super setHidden:hidden];
+    _link.paused = hidden;
 }
 - (void)step {
     if (self.hidden || self.alpha < 0.01 || !_rows.count) return;
+    // A choice changed in Frozio's settings while the lyrics are up: rebuilt with it (checked about once a second).
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _choicesChecked > 1) {
+        _choicesChecked = now;
+        if (_choices && ![FZRLyricsChoices() isEqualToString:_choices]) [self restyle];
+    }
     [self follow:FZNowPlayingElapsed()];
 }
 
@@ -2021,8 +2042,8 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
 }
 
 // chroma.pw's player menu, top to bottom (the user's screenshot): Add to playlist, Add to Queue and Share in a row;
-// Speed, pitch and reverb; AutoMix; Music Haptics; Artwork; Lyrics; Exclude track from your taste profile (here
-// NaviMus's Love, its counterpart); More. What Frozio can't do yet is there, greyed, until it lands.
+// Speed, pitch and reverb; Artwork; Lyrics; Exclude track from your taste profile (here NaviMus's Love, its
+// counterpart); More. AutoMix and Music Haptics are left out: NaviMus has neither (they sat there greyed, build 91).
 - (UIMenu *)moreMenu {
     __weak typeof(self) weakSelf = self;
     UIAction *playlist = [UIAction actionWithTitle:@"Add to playlist" image:[UIImage systemImageNamed:@"text.badge.plus"] identifier:nil handler:^(UIAction *a) {
@@ -2035,17 +2056,10 @@ static UIAction *comingAction(NSString *title, NSString *symbol, NSString *subti
     UIMenu *top = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[playlist, queue, share]];
     if (@available(iOS 16.0, *)) top.preferredElementSize = UIMenuElementSizeMedium;
 
-    UIAction *noMix = [UIAction actionWithTitle:@"None" image:nil identifier:nil handler:^(UIAction *a) {}];
-    noMix.state = UIMenuElementStateOn;
-    UIMenu *automix = [UIMenu menuWithTitle:@"AutoMix" image:[UIImage systemImageNamed:@"arrow.triangle.merge"] identifier:nil options:0
-                                   children:@[noMix, comingAction(@"AutoMix", nil, nil), comingAction(@"Crossfade", nil, nil)]];
-    automix.subtitle = @"None";
-    UIAction *haptics = comingAction(@"Music Haptics", @"iphone.radiowaves.left.and.right", @"Needs iOS 18 and Apple Music's tracks");
-
     UIMenu *artwork = [self artworkMenu];
     UIMenu *lyrics = [self lyricsLookMenu];
     UIMenu *features = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline
-                                    children:@[[self speedMenu], automix, haptics, artwork, lyrics, [self lyricsSourceMenu]]];
+                                    children:@[[self speedMenu], artwork, lyrics, [self lyricsSourceMenu]]];
 
     UIAction *love = [UIAction actionWithTitle:@"Love" image:[UIImage systemImageNamed:@"heart"] identifier:nil handler:^(UIAction *a) { [weakSelf love]; }];
     UIMenu *more = [self naviMusMoreMenu];
@@ -2123,18 +2137,18 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *miniPrevious = FZWithSymbol(FZOptionRow(@"Previous", nil, @"fz.redesign.mini.previous"), @"backward");
     FZModRow *miniNext = FZWithSymbol(FZSwitchRow(@"Next", nil, @"fz.redesign.mini.next"), @"forward");
     FZModRow *miniAirPlay = FZWithSymbol(FZOptionRow(@"AirPlay", nil, @"fz.redesign.mini.airplay"), @"airplayaudio");
-    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play, as spoti.pw's.", @"fz.redesign.mini.download"), @"plus.circle");
+    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play.", @"fz.redesign.mini.download"), @"plus.circle");
     FZModRow *miniDownloadInstead = FZWithSymbol(FZHideRow(@"Download instead of +", nil, FZRKeyMiniDownloadInstead), @"arrow.down.circle");
     FZModRow *miniProgress = FZWithSymbol(FZSwitchRow(@"Progress line", nil, @"fz.redesign.mini.progress"), @"minus");
     FZModRow *miniRound = FZWithSymbol(FZSwitchRow(@"Round cover", nil, @"fz.redesign.mini.roundArtwork"), @"circle");
     FZModRow *miniSwipe = FZWithSymbol(FZSwitchRow(@"Swipe to change song", nil, @"fz.redesign.mini.swipe"), @"hand.draw");
 
     FZModRow *context = FZWithSymbol(FZSwitchRow(@"Album name at the top", nil, FZRKeyPlayerContext), @"text.alignleft");
-    FZModRow *background = FZWithSymbol(FZChoiceRow(@"Background", @"chroma.pw's is Fluid artwork.", FZRKeyPlayerBackground, @[@"Fluid artwork", @"Blurred cover", @"Colours", @"Cover"], 0), @"photo");
+    FZModRow *background = FZWithSymbol(FZChoiceRow(@"Background", @"What's behind the player.", FZRKeyPlayerBackground, @[@"Fluid artwork", @"Blurred cover", @"Colours", @"Cover"], 0), @"photo");
     FZModRow *fluidLook = FZWithSymbol(FZPageRow(@"Fluid artwork", ^UIViewController *{ return FZRFluidOptionsPage(); }), @"drop");
     fluidLook.subtitle = @"Preset, speed, warp, grain, blur, saturation, brightness.";
-    FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"chroma.pw has the sleep timer there.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
-    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of spoti.pw's + (Add to Playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
+    FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"The button after next.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
+    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of + (Add to playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle", nil, FZRKeyPlayerShuffle), @"shuffle");
     FZModRow *repeat = FZWithSymbol(FZSwitchRow(@"Repeat", nil, FZRKeyPlayerRepeat), @"repeat");
     FZModRow *times = FZWithSymbol(FZSwitchRow(@"Elapsed and remaining", nil, FZRKeyPlayerTimes), @"clock");
@@ -2144,7 +2158,7 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *queue = FZWithSymbol(FZSwitchRow(@"Queue", @"NaviMus's queue, in this player.", FZRKeyPlayerQueue), @"list.bullet");
     FZModRow *more = FZWithSymbol(FZSwitchRow(@"⋯ menu", nil, FZRKeyPlayerMore), @"ellipsis.circle");
     FZModRow *shrink = FZWithSymbol(FZSwitchRow(@"Smaller cover while paused", nil, FZRKeyPlayerShrink), @"arrow.down.right.and.arrow.up.left");
-    FZModRow *explicitBadge = FZWithSymbol(FZSwitchRow(@"E for explicit songs", @"Before the artist, in the player and on album and playlist pages, as spoti.pw shows it.", FZRKeyExplicitBadge), @"e.square.fill");
+    FZModRow *explicitBadge = FZWithSymbol(FZSwitchRow(@"E for explicit songs", @"Before the artist, in the player and on album and playlist pages.", FZRKeyExplicitBadge), @"e.square.fill");
     FZModRow *thermal = FZWithSymbol(FZSwitchRow(@"Slow down when the phone is warm", @"Fluid artwork and the Visualizer draw less often when the phone gets warm, and stop when it's hot. Off keeps them at full speed.", FZRKeyThermal), @"thermometer.medium");
     FZModRow *animatedFull = FZWithSymbol(FZSwitchRow(@"Animated covers full screen", @"Off keeps them in the cover's window.", kAnimatedFullScreenKey), @"arrow.up.left.and.arrow.down.right");
     return @[

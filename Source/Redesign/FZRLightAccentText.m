@@ -5,6 +5,7 @@
 // comes out dark. Nothing changes with a darker accent, and nothing outside a pill is touched.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
 #import "Redesign/FZRAppLook.h"
@@ -37,22 +38,33 @@ static BOOL pillIsLight(UIView *pill) {
     CFTimeInterval now = CACurrentMediaTime();
     NSNumber *checked = objc_getAssociatedObject(pill, &kPillCheckedKey);
     if (checked && now - checked.doubleValue < 1.0) return [objc_getAssociatedObject(pill, &kPillLightKey) boolValue];
-    // SwiftUI draws the fill in the pill's container (the hit-testing view itself draws nothing): that container is
-    // rendered at one point near the pill's left end, where no label sits.
-    UIView *host = pill.superview ?: pill;
-    CGPoint point = [pill convertPoint:CGPointMake(MIN(8, pill.bounds.size.width / 4), pill.bounds.size.height / 2) toView:host];
-    unsigned char pixel[4] = {0};
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
-    BOOL light = NO;
-    if (context) {
+    // SwiftUI draws the fill in one of the pill's containers (the hit-testing view itself draws nothing): the nearest
+    // that draws anything there is rendered at one point near the pill's left end, where no label sits. On a
+    // playlist's page it's the pill's own container; on the artist page's header one further up (device, build 91).
+    BOOL light = NO, found = NO;
+    UIView *host = pill.superview;
+    for (NSUInteger level = 0; host && level < 4 && !found; level++, host = host.superview) {
+        if (host.bounds.size.height > 2000 || [host isKindOfClass:UIWindow.class]) break;
+        CGPoint point = [pill convertPoint:CGPointMake(MIN(8, pill.bounds.size.width / 4), pill.bounds.size.height / 2) toView:host];
+        unsigned char pixel[4] = {0};
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(space);
+        if (!context) break;
         CGContextTranslateCTM(context, -point.x, -point.y);
         [host.layer renderInContext:context];
         CGContextRelease(context);
         CGFloat alpha = pixel[3] / 255.0;
-        if (alpha > 0.5) light = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0 / alpha > 0.75;
+        if (alpha <= 0.5) continue;
+        found = YES;
+        light = (0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2]) / 255.0 / alpha > 0.75;
+#ifdef FROZIO_DEBUG
+        if (!objc_getAssociatedObject(pill, &kPillCheckedKey)) FZLog("light accent pills: pill %@ is %@ (read %lu up)", NSStringFromCGRect([pill convertRect:pill.bounds toView:nil]), light ? @"light" : @"dark", (unsigned long)level + 1);
+#endif
     }
+#ifdef FROZIO_DEBUG
+    if (!found && !objc_getAssociatedObject(pill, &kPillCheckedKey)) FZLog("light accent pills: pill %@ has no fill in its 4 nearest containers", NSStringFromCGRect([pill convertRect:pill.bounds toView:nil]));
+#endif
     objc_setAssociatedObject(pill, &kPillCheckedKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(pill, &kPillLightKey, @(light), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return light;
@@ -89,11 +101,37 @@ static BOOL contentIsLight(UIView *view) {
     return light;
 }
 
+// A colour matrix that draws whatever the label draws in near black, its alpha kept. Difference blend (before build
+// 92) blends with what's under the label in its own render group, and NaviMus's fill isn't always in it: the
+// artist page's Play stayed an empty white pill (device, build 91).
+typedef struct { float m[20]; } FZDarkMatrix;
+static id darkFilter(void) {
+    static id filter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class cls = NSClassFromString(@"CAFilter");
+        SEL make = NSSelectorFromString(@"filterWithType:");
+        if (![cls respondsToSelector:make]) return;
+        filter = ((id (*)(id, SEL, NSString *))objc_msgSend)(cls, make, @"colorMatrix");
+        FZDarkMatrix dark = {{0, 0, 0, 0, 0.08,   0, 0, 0, 0, 0.08,   0, 0, 0, 0, 0.08,   0, 0, 0, 1, 0}};
+        @try {
+            [filter setValue:[NSValue valueWithBytes:&dark objCType:"{CAColorMatrix=ffffffffffffffffffff}"] forKey:@"inputColorMatrix"];
+        } @catch (NSException *e) {
+            FZLogError("light accent pills: the colour matrix was refused (%@)", e.name);
+            filter = nil;
+        }
+    });
+    return filter;
+}
+
 static void setMarked(UIView *view, BOOL on) {
     BOOL marked = objc_getAssociatedObject(view, &kMarkedKey) != nil;
     if (on == marked) return;
-    view.layer.compositingFilter = on ? @"differenceBlendMode" : nil;
+    id dark = darkFilter();
+    if (dark) view.layer.filters = on ? @[dark] : nil;
+    else view.layer.compositingFilter = on ? @"differenceBlendMode" : nil;
     objc_setAssociatedObject(view, &kMarkedKey, on ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FZLog("light accent pills: %@ %@ at %@", on ? @"darkened" : @"restored", NSStringFromClass(view.class), NSStringFromCGRect([view convertRect:view.bounds toView:nil]));
 }
 
 static void scan(UIView *view, BOOL light, NSInteger depth, NSUInteger *budget) {
