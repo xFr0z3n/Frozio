@@ -118,6 +118,8 @@ static void placeBar(UITabBarController *tabs);
     NSTimer *_timer;
     NSString *_artworkSong;
     NSString *_serverCoverSong;   // the song whose cover was asked of the server
+    UIImage *_fallbackCover;      // that cover, once it came (NaviMus's cache or the server)
+    CFTimeInterval _serverCoverAskedAt;
 }
 
 /// The cover, for the player's open/close animation.
@@ -244,7 +246,11 @@ static char kBarGlassKey;
     _play.accessibilityLabel = playing ? @"Pause" : @"Play";
     NSString *song = FZNowPlayingSongID() ?: title;
     UIImage *image = FZNowPlayingArtwork(CGSizeMake(kArtwork * 3, kArtwork * 3));
-    if (image || ![song isEqualToString:_artworkSong]) {
+    // No picture from Now Playing, but the one Frozio fetched for this song: kept. Every refresh used to clear it,
+    // and it was never asked for again, so the mini player sat empty (the user, build 95).
+    if (!image && [song isEqualToString:_serverCoverSong] && _fallbackCover) {
+        if (_artwork.image != _fallbackCover) _artwork.image = _fallbackCover;
+    } else if (image || ![song isEqualToString:_artworkSong]) {
         if (image && ![song isEqualToString:_artworkSong] && _artwork.image) {
             [UIView transitionWithView:_artwork duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
                             animations:^{ self->_artwork.image = image; } completion:nil];
@@ -256,8 +262,11 @@ static char kBarGlassKey;
     // NaviMus sometimes hands the system no picture (back in the app, or after iOS relaunched it): the mini player was
     // an empty grey circle (the user's screenshot, build 70). The cover then comes from the server, as Frozio's pages
     // load theirs.
-    if (!_artworkSong && song.length && ![song isEqualToString:_serverCoverSong]) {
+    BOOL retry = [song isEqualToString:_serverCoverSong] && !_fallbackCover && CACurrentMediaTime() - _serverCoverAskedAt > 15;
+    if (!_artworkSong && song.length && (![song isEqualToString:_serverCoverSong] || retry)) {
         _serverCoverSong = song;
+        _fallbackCover = nil;
+        _serverCoverAskedAt = CACurrentMediaTime();
         NSDictionary *current = FZRNaviMusQueue()[@"current"];
         NSString *coverID = [current isKindOfClass:NSDictionary.class] && [current[@"id"] isEqual:song] && [current[@"coverArt"] isKindOfClass:NSString.class]
             ? current[@"coverArt"] : song;
@@ -265,16 +274,18 @@ static char kBarGlassKey;
         // the server's name didn't resolve, device log build 73).
         UIImage *cached = FZRNaviMusCachedCover(coverID);
         if (cached) {
-            _artwork.image = cached;
+            _artwork.image = _fallbackCover = cached;
             FZLog("mini player: cover from NaviMus's cache for %@ (Now Playing had none)", song);
         } else {
             __weak typeof(self) weakSelf = self;
             FZServerImage(FZServerCoverURL(coverID, (NSInteger)(kArtwork * 3)), ^(UIImage *cover) {
                 typeof(self) bar = weakSelf;
-                if (!bar || !cover || bar->_artworkSong) return;
+                if (!bar || bar->_artworkSong) return;
+                // Nothing came back (the server out of reach): asked again on a refresh 15 s later.
+                if (!cover) return;
                 NSString *now = FZNowPlayingSongID() ?: bar->_title.text;
                 if (![now isEqualToString:song]) return;
-                bar->_artwork.image = cover;
+                bar->_artwork.image = bar->_fallbackCover = cover;
                 FZLog("mini player: cover from the server for %@ (Now Playing had none)", song);
             });
         }
