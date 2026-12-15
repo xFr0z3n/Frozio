@@ -622,3 +622,11 @@ line seeking, the queue, shuffle and playlist Edit all work. Fixed:
 - Also checked on the phone this round, nothing to fix: first song's back restarts it, the last song's next starts
   the album over and keeps playing, the player follows a skip at once, Sleep monëy (AftërLyfe (Unreleased)) has
   LRCLIB's synced lines, an album's Select (edit mode) and ✓, Library → Songs, Playlists, Search, Settings.
+
+## Build 96: mini player cover kept (`fix/mini-cover-kept`, PR #74, 2026-12-15)
+
+- **Empty mini player cover** (the user, build 95): when NaviMus gives Now Playing no picture, the mini player takes
+  the cover from NaviMus's cache or the server (build 70), but every refresh then cleared it again and it was never
+  asked for a second time, so the circle stayed empty. The fetched cover is now kept for that song, and asked for again
+  15 s later if nothing came. Checked on the phone: Sleep monëy's cover stays through the player and the artist page,
+  and the next song's replaces it.
