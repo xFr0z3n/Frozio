@@ -119,6 +119,7 @@ static void placeBar(UITabBarController *tabs);
     NSTimer *_timer;
     NSString *_artworkSong;
     NSString *_serverCoverSong;   // the song whose cover was asked of the server
+    NSString *_lovedSong;         // the song Love was done for: its heart filled
     UIImage *_fallbackCover;      // that cover, once it came (NaviMus's cache or the server)
     CFTimeInterval _serverCoverAskedAt;
 }
@@ -291,10 +292,12 @@ static char kBarGlassKey;
             });
         }
     }
-    // spoti.pw's + (Add to Playlist), or Download in its place.
-    BOOL downloadButton = FZHidden(FZRKeyMiniDownloadInstead);
-    [_download setSymbol:downloadButton ? @"arrow.down.circle" : @"plus.circle"];
-    _download.accessibilityLabel = downloadButton ? @"Download" : @"Add to Playlist";
+    // spoti.pw's + (Add to Playlist), or Download or Love in its place.
+    NSInteger choice = FZRButtonChoice(FZRKeyMiniButton, FZRKeyMiniDownloadInstead);
+    BOOL loved = _lovedSong && [_lovedSong isEqualToString:FZNowPlayingSongID() ?: @""];
+    [_download setSymbol:choice == 1 ? @"arrow.down.circle" : choice == 2 ? (loved ? @"heart.fill" : @"heart") : @"plus.circle"];
+    _download.glyph.tintColor = choice == 2 && loved ? FZRAccent() : FZRPrimary();
+    _download.accessibilityLabel = choice == 1 ? @"Download" : choice == 2 ? @"Love" : @"Add to Playlist";
     _download.hidden = !FZEnabled(FZRKeyMiniDownload);
     _previous.hidden = !FZHidden(FZRKeyMiniPrevious);
     _play.hidden = !FZEnabled(FZRKeyMiniPlayPause);
@@ -390,7 +393,9 @@ static char kBarGlassKey;
 
 - (void)titleButton {
     FZRPlayFeedback(FZRFeedbackAdd);
-    if (FZHidden(FZRKeyMiniDownloadInstead)) { [self download]; return; }
+    NSInteger choice = FZRButtonChoice(FZRKeyMiniButton, FZRKeyMiniDownloadInstead);
+    if (choice == 1) { [self download]; return; }
+    if (choice == 2) { [self love]; return; }
     __weak typeof(self) weakSelf = self;
     FZRNaviMusPlayerAction(self.tabs, self, @[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"], ^(BOOL ok, NSString *why) {
         FZLog("player: mini player add to playlist → %d%@", ok, why ? [@" " stringByAppendingString:why] : @"");
@@ -398,6 +403,21 @@ static char kBarGlassKey;
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Couldn't add to a playlist" message:why preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
         [weakSelf.tabs presentViewController:alert animated:YES completion:nil];
+    });
+}
+
+// NaviMus's own Love for the song playing (its LikeSongIntent, as the player's ⋯ → Love).
+- (void)love {
+    NSString *song = FZNowPlayingSongID();
+    __weak typeof(self) weakSelf = self;
+    FZRNaviMusPerform(@"LikeSongIntent", ^(BOOL ok, NSString *why) {
+        FZLog("player: mini player love → %d%@", ok, why ? [@" " stringByAppendingString:why] : @"");
+        if (!ok) return;
+        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        typeof(self) bar = weakSelf;
+        if (!bar) return;
+        bar->_lovedSong = song;
+        [bar refresh];
     });
 }
 

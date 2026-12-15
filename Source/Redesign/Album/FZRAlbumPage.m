@@ -3,6 +3,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <objc/message.h>
 #import "Redesign/Player/FZRAnimatedCovers.h"
+#import "Prefs/FZSettings.h"
 #import "Redesign/Player/FZRQueue.h"
 #import "Redesign/Data/FZRExplicit.h"
 #import "Redesign/Album/FZRAlbumPage.h"
@@ -27,6 +28,12 @@ NSString *const FZRKeyCircleMore = @"fz.redesign.circle.more";
 NSString *const FZRKeyCircleActions = @"fz.redesign.circle.actions";
 NSString *const FZRKeyAlbumShuffle = @"fz.redesign.album.shuffle";
 NSString *const FZRKeyAlbumDownload = @"fz.redesign.album.download";
+NSString *const FZRKeyAlbumButton = @"fz.redesign.album.button";
+
+static NSInteger albumButton(void) {
+    NSInteger choice = [[FZSettings defaults] integerForKey:FZRKeyAlbumButton];
+    return choice >= 0 && choice <= 2 ? choice : 0;
+}
 NSString *const FZRKeyAlbumMeta = @"fz.redesign.album.meta";
 NSString *const FZRKeyPlaylistPage = @"fz.redesign.playlist.page";
 
@@ -121,6 +128,9 @@ static const CGFloat kScrollBlur = 24;   // the cover's blur once half the hero 
         [bars addObject:bar];
     }
     _bars = bars;
+    // Never the greyed tint UIKit gives while a menu or sheet is up: it could stay grey after (the user, build 101's
+    // screenshot: grey bars beside a blue title).
+    self.tintAdjustmentMode = UIViewTintAdjustmentModeNormal;
     // UIKit drops a view's animations when the app goes to the background; start them again on return (device,
     // build 46: the bars stood still after leaving the app and coming back).
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(restartMoving) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -573,6 +583,9 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
     _header.shuffle.circled = _header.download.circled = FZEnabled(FZRKeyCircleActions);
     _header.shuffle.hidden = !FZEnabled(FZRKeyAlbumShuffle);
     _header.download.hidden = !FZEnabled(FZRKeyAlbumDownload);
+    NSInteger button = albumButton();
+    [_header.download setSymbol:button == 1 ? @"plus" : button == 2 ? @"heart" : @"arrow.down"];
+    _header.download.accessibilityLabel = button == 1 ? @"Add to Playlist" : button == 2 ? @"Love" : @"Download";
     _header.meta.hidden = !FZEnabled(FZRKeyAlbumMeta);
 }
 
@@ -882,8 +895,14 @@ static NSString *string(id value) {
 - (void)download {
     UIWindow *window = self.view.window;
     CGPoint more = [_more convertPoint:CGPointMake(CGRectGetMidX(_more.bounds), CGRectGetMidY(_more.bounds)) toView:window];
-    NSArray *labels = @[@"Download", @"Download Album", @"Download All", @"Remove Download", @"Remove Downloads", @"Delete Download"];
-    if (FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Download", @"Downloaded", @"Remove Download"])) return;
+    // The button's choice (Redesigned pages → Album): Download, + or Love, each the item of NaviMus's own ⋯ menu.
+    NSInteger button = albumButton();
+    NSArray *labels = button == 1 ? @[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"]
+                    : button == 2 ? @[@"Love", @"Unlove", @"Favorite", @"Unfavorite", @"Add to Favorites", @"Remove from Favorites", @"Favourite", @"Unfavourite", @"Add to Favourites", @"Remove from Favourites"]
+                    : @[@"Download", @"Download Album", @"Download All", @"Remove Download", @"Remove Downloads", @"Delete Download"];
+    FZLog("redesign album: button %@", labels.firstObject);
+    if (button == 0 && FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Download", @"Downloaded", @"Remove Download"])) return;
+    if (button == 2 && FZRActivateNaviMusControl(_naviMusPage, nil, @[@"Love", @"Unlove", @"Favorite", @"Unfavorite", @"Favourite", @"Unfavourite"])) return;
     __weak typeof(self) weakSelf = self;
     FZRPerformMenuActionUnseen(window, more, labels, ^(BOOL ok) {
         if (ok || !weakSelf) return;
@@ -901,7 +920,7 @@ static NSString *string(id value) {
         if (++tries < 20) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (pick) pick(); });
         } else {
-            FZLogError("redesign album: NaviMus's menu has no Download item; left open");
+            FZLogError("redesign album: NaviMus's menu has no %@ item; left open", labels.firstObject);
             pick = nil;
         }
     };
@@ -1073,7 +1092,8 @@ UIViewController *FZRRedesignOptionsPage(void) {
     FZModRow *circleOthers = FZWithSymbol(FZSwitchRow(@"Circles behind other bar buttons", @"NaviMus's sort, filter and other buttons beside ⋯.", FZRKeyCircleOthers), @"circle.grid.2x1");
     FZModRow *circleActions = FZWithSymbol(FZSwitchRow(@"Circles behind shuffle and download", nil, FZRKeyCircleActions), @"circle.dashed");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle button", nil, FZRKeyAlbumShuffle), @"shuffle");
-    FZModRow *download = FZWithSymbol(FZSwitchRow(@"Download button", @"In place of + (Add to playlist).", FZRKeyAlbumDownload), @"arrow.down.circle");
+    FZModRow *download = FZWithSymbol(FZSwitchRow(@"Button beside Play", @"Download, + or Love, as chosen below.", FZRKeyAlbumDownload), @"arrow.down.circle");
+    FZModRow *button = FZWithSymbol(FZChoiceRow(@"That button", nil, FZRKeyAlbumButton, @[@"Download", @"+ (Add to Playlist)", @"Love"], 0), @"heart");
     FZModRow *meta = FZWithSymbol(FZSwitchRow(@"Genre, type and year", nil, FZRKeyAlbumMeta), @"text.alignleft");
     FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Redesigned playlists", @"Frozio's playlist page: a big cover, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
     FZModRow *reveal = FZWithSymbol(FZSwitchRow(@"Fade in when ready", @"The page appears in one smooth fade once its cover, colour and songs are in, instead of piece by piece. At once with Snappy.", FZRKeyReveal), @"sparkles.rectangle.stack");
@@ -1083,7 +1103,7 @@ UIViewController *FZRRedesignOptionsPage(void) {
     [sections addObjectsFromArray:FZRPlayerOptionSections()];
     [sections addObject:FZRAnimatedCoversSection()];
     [sections addObjectsFromArray:@[
-        FZNotedSection(@"Album", @[reveal, circleActions, shuffle, download, meta, playlistPage], @"Changes show the next time a page opens."),
+        FZNotedSection(@"Album", @[reveal, circleActions, shuffle, download, button, meta, playlistPage], @"Changes show the next time a page opens."),
     ]];
     return [[FZModPage alloc] initWithTitle:@"Redesigned pages" intro:nil sections:sections footer:nil];
 }

@@ -1,3 +1,9 @@
+#import "Redesign/Player/FZRLyricsFetch.h"
+#import "Redesign/FZRTabOrder.h"
+#import "Settings/FZTranslatePages.h"
+#import "Redesign/Player/FZRLyricsLook.h"
+#import "Lyrics/Retrine/RTTranslate.h"
+#import "Redesign/Player/FZRKaraoke.h"
 #import "Redesign/Kit/FZRHaptics.h"
 #import "Extras/FZOLEDKeyboard.h"
 #import "Extras/VolumeBoost/FZVolumeBoost.h"
@@ -320,7 +326,10 @@ UIViewController *FZMakeSettingsPage(void) {
     pages.symbol = @"slider.horizontal.3";
 
     FZModRow *snappy = FZWithSymbol(FZHideRow(@"Snappy", @"Pages, sheets, menus and the player open and close at once, with no animation. Everything else keeps its pace.", @"fz.snappy"), @"bolt");
-    NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, pages, accent, resetAccent, inNaviMus, snappy, nil];
+    FZModRow *tabOrder = FZPageRow(@"Tab order", ^UIViewController *{ return FZRTabOrderPage(); });
+    tabOrder.subtitle = @"Put the tabs at the bottom in the order you want.";
+    tabOrder.symbol = @"rectangle.split.3x1";
+    NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, pages, accent, resetAccent, inNaviMus, tabOrder, snappy, nil];
 #ifdef FROZIO_ICON_PICKER
     // Hidden: setAlternateIconName fails with NSOSStatusErrorDomain -54 on the user's re-signed
     // install, with loose PNGs and with catalog icons alike (docs/FEATURES.md, Known issues).
@@ -328,12 +337,30 @@ UIViewController *FZMakeSettingsPage(void) {
 #else
     (void)icon;
 #endif
+    FZModRow *googleTranslate = FZOptionRow(@"Translate lyrics", @"Lyrics in another language get a translation under each line, with the translator below.", FZKeyLyricsGoogleTranslate);
+    googleTranslate.changed = ^(BOOL on) { if (on) FZSetEnabled(FZRKeyLyricsTranslation, YES); };
+    FZModRow *translator = FZPageRow(@"Translator", ^UIViewController *{ return FZTranslatorPage(); });
+    translator.value = ^NSString *{ return FZTranslatorName(); };
+    FZModRow *translateInto = FZPageRow(@"Translate into", ^UIViewController *{ return FZTranslateIntoPage(); });
+    translateInto.value = ^NSString *{
+        NSString *chosen = [[FZSettings defaults] stringForKey:FZKeyLyricsTranslateInto] ?: @"";
+        NSUInteger index = [FZLyricsTranslateTags() indexOfObject:chosen];
+        return FZLyricsTranslateNames()[index == NSNotFound ? 0 : index];
+    };
+    FZModRow *offline = FZPageRow(@"Offline languages", ^UIViewController *{ return FZOfflineLanguagesPage(); });
+    offline.subtitle = @"For translating with no internet.";
     NSMutableArray *sections = [NSMutableArray arrayWithArray:@[
         FZNotedSection(@"Appearance", appearance, @"Changes to NaviMus's tint apply after you restart the app."),
-        FZNotedSection(@"Lyrics", @[lockLyrics, FZWithSymbol(FZSwitchRow(@"Look up lyrics online", @"When NaviMus and your server have none: online sources (BiniLyrics, Musixmatch, Unison, NetEase, LRCLIB, QQ Music, KuGou). Sends the song's title, artist, album and length.", @"fz.lyrics.lrclib"), @"magnifyingglass"),
+        FZNotedSection(@"Lyrics", @[lockLyrics, FZWithSymbol(FZSwitchRow(@"Look up lyrics online", @"When NaviMus and your server have none: online sources (BiniLyrics, LyricsPlus, Musixmatch, Unison, NetEase, LRCLIB, QQ Music, KuGou). Sends the song's title, artist, album and length.", @"fz.lyrics.lrclib"), @"magnifyingglass"),
+                                       FZWithSymbol(FZPageRow(@"Lyrics look", ^UIViewController *{ return FZRLyricsLookPage(); }), @"textformat.size"),
                                        FZWithSymbol(FZSwitchRow(@"Word by word", @"Each word lights up as it's sung, where the lyrics time their words (Apple Music's, Musixmatch's richsync, NetEase), with dots through instrumental breaks.", FZRKeyLyricsWords), @"text.word.spacing"),
                                        FZWithSymbol(FZSwitchRow(@"Lyrics on their own", @"After 4 seconds without a touch while a song plays, the controls fade and the lyrics fill the player. A tap brings them back.", FZRKeyLyricsAlone), @"rectangle.expand.vertical"),
-                                       FZWithSymbol(FZOptionRow(@"Simulate word timing", @"Lyrics timed only by the line light up word by word too, at an estimated pace.", FZRKeyLyricsSimulate), @"wand.and.stars")], @"Applies right away, from the next line."),
+                                       FZWithSymbol(FZOptionRow(@"Simulate word timing", @"Lyrics timed only by the line light up word by word too, at an estimated pace.", FZRKeyLyricsSimulate), @"wand.and.stars"),
+                                       FZWithSymbol(googleTranslate, @"translate"),
+                                       FZWithSymbol(translator, @"character.bubble"),
+                                       FZWithSymbol(translateInto, @"globe"),
+                                       FZWithSymbol(offline, @"arrow.down.circle"),
+                                       FZWithSymbol(FZActionRow(@"Clear saved lyrics", @"Lyrics found online are kept on the phone so they show at once and offline. This removes them; they're looked up again when next shown.", ^{ FZRClearStoredLyrics(); }), @"trash")], @"Applies right away, from the next line."),
         FZNotedSection(@"Playback", @[FZWithSymbol(FZSwitchRow(@"Haptics", @"A tap you can feel on play, pause, skip, shuffle and repeat, and ticks along the progress bar as you drag it.", FZRKeyHaptics), @"iphone.radiowaves.left.and.right"), blocked, FZWithSymbol(FZChoiceRow(@"Clear paused status", @"Tells your server \"stopped\" after this long paused, so Now Playing (and Discord status plugins) stop showing the paused song. Needs NaviMus's Report playback.", FZKeyPausedStatus, FZPausedStatusChoices(), 2), @"pause.circle")], nil),
         FZNotedSection(@"Library", @[FZWithSymbol(FZSwitchRow(@"More sort options", @"Year (newest or oldest first) and Favourites for Albums.", FZKeyLibrarySorts), @"arrow.up.arrow.down"),
                                       FZWithSymbol(FZSwitchRow(@"Fix wrong covers in lists", @"NaviMus shows an earlier album's cover on a reused row.", @"fz.fix.coverReuse"), @"photo.on.rectangle")],
@@ -360,5 +387,7 @@ void FZPresentSettings(UIViewController *owner) {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:FZMakeSettingsPage()];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    // Scrolling up past the top closed the settings (the user, build 101): only Done closes them.
+    nav.modalInPresentation = YES;
     [owner presentViewController:nav animated:YES completion:nil];
 }

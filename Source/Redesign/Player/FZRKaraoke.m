@@ -2,6 +2,7 @@
 // tweak/Sources/Redesigned/Lyrics/SGRKaraokeView.m: the 7 s break, the dots' sizes and timeline, the backing's scale,
 // the feathered sweep. Rebuilt for Frozio's lyrics view: one sweep per line laid out by TextKit instead of a view per
 // word, and the dots driven by the lyrics' own display link rather than Core Animation keyframes.
+#import "Lyrics/Retrine/RTRomanise.h"
 #import "Redesign/Player/FZRKaraoke.h"
 #import "Settings/Kit/FZKitCore.h"
 
@@ -57,6 +58,8 @@ BOOL FZRLyricRowsHaveTranslation(NSArray<FZRLyricRow *> *rows) {
 }
 BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     for (FZRLyricRow *row in rows) if (row.line.pronunciation.words.count) return YES;
+    // Or one Frozio can read in Latin letters itself (Retrine's romanisation).
+    for (FZRLyricRow *row in rows) if (row.line && FZLyricsRomanised(SGKaraokeLineText(row.line), NO)) return YES;
     return NO;
 }
 

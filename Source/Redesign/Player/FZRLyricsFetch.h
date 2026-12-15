@@ -29,3 +29,10 @@ FZSyncedLyrics *FZRKnownLyrics(NSString *songID);
 void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZSyncedLyrics *lyrics));
 /// Parses LRC text ("[mm:ss.xx] line"), nil without timed lines. Exposed for the harness.
 FZSyncedLyrics *FZRLyricsFromLRC(NSString *lrc, NSString *songID, NSString *source);
+
+/// Removes every song's lyrics Frozio saved on the phone (they are fetched again when next shown).
+void FZRClearStoredLyrics(void);
+
+/// With Settings → Lyrics → Translate with Google on: the song's lyrics translated into the chosen language, each line's
+/// translation filled in (shown with ⋯ → Lyrics → Translation). `done` on main, YES when lines got a translation.
+void FZRTranslateLyrics(NSString *songID, void (^done)(BOOL translated));

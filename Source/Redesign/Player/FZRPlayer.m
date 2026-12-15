@@ -26,6 +26,8 @@
 #import "Redesign/Album/FZRAlbumPage.h"
 #import "Lyrics/FZNaviMusLyrics.h"
 #import "Redesign/Player/FZRLyricsFetch.h"
+#import "Redesign/Player/FZRLyricsLook.h"
+#import "Lyrics/Retrine/RTRomanise.h"
 #import "Redesign/Player/FZRAnimatedCovers.h"
 #import "Redesign/Kit/FZRVisualizer.h"
 #import "Redesign/Player/FZRLyricsStyle.h"
@@ -41,6 +43,18 @@
 
 NSString *const FZRKeyPlayerContext = @"fz.redesign.player.context";
 NSString *const FZRKeyPlayerDownload = @"fz.redesign.player.download";
+NSString *const FZRKeyPlayerButton = @"fz.redesign.player.button";
+NSString *const FZRKeyMiniButton = @"fz.redesign.mini.button";
+
+NSInteger FZRButtonChoice(NSString *key, NSString *legacyDownload) {
+    NSUserDefaults *store = [FZSettings defaults];
+    if (![store objectForKey:key]) {
+        if (!legacyDownload || !FZHidden(legacyDownload)) return 0;
+        [store setInteger:1 forKey:key];   // the old switch's Download, kept
+    }
+    NSInteger choice = [store integerForKey:key];
+    return choice >= 0 && choice <= 2 ? choice : 0;
+}
 NSString *const FZRKeyPlayerShuffle = @"fz.redesign.player.shuffle";
 NSString *const FZRKeyPlayerRepeat = @"fz.redesign.player.repeat";
 NSString *const FZRKeyPlayerAirPlay = @"fz.redesign.player.airplay";
@@ -219,7 +233,10 @@ static UIMenu *sleepMenu(void) {
 // LyricsLook.m @ fe3211c (GPL-3.0): 30 pt bold lines 24 pt apart (its "Apple Music" look), dim 0.3, 1.4 pt of blur
 // a line away up to 6, the sung line resting 28 % down, a 10 % fade at each edge, 3 s before following again after
 // a scroll by hand.
-static const CGFloat kLyricsSize = 30, kLyricsGap = 24, kLyricsDim = 0.3, kBlurPerLine = 1.4, kMaxBlur = 6;
+static const CGFloat kLyricsDim = 0.3, kBlurPerLine = 1.4, kMaxBlur = 6;
+// The size of the words and the room between lines: Settings → Lyrics → Lyrics look (FZRLyricsLook.h; 30 and 24 unset).
+#define kLyricsSize (FZRLyricsLookNow().size)
+#define kLyricsGap (FZRLyricsLookNow().spacing)
 static const CGFloat kLyricsAnchor = 0.28, kLyricsEdgeFade = 0.1;
 static const NSTimeInterval kBrowseHold = 3;
 // The lyrics' and the queue's layout (taurus PlayerLyrics.x @ fe3211c, GPL-3.0).
@@ -294,8 +311,8 @@ static UILabel *extraLabel(NSString *text, NSInteger tag) {
 }
 
 static NSString *FZRLyricsChoices(void) {
-    return [NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
-            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""];
+    return [[NSString stringWithFormat:@"%d%d%d%d%@", FZEnabled(FZRKeyLyricsWords), FZHidden(FZRKeyLyricsSimulate),
+            FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @""] stringByAppendingString:FZRLyricsLookKey()];
 }
 
 - (BOOL)showSong:(NSString *)songID {
@@ -309,7 +326,19 @@ static NSString *FZRLyricsChoices(void) {
     _current = -1;
     _style = FZRLyricsStyle.current;
     _rows = _lyrics ? FZRLyricRowsFor(_lyrics) : @[];
+    // Retrine's translation: the lines come back with theirs, and are built again.
+    if (_lyrics && songID) {
+        __weak typeof(self) weakView = self;
+        NSString *asked = [songID copy];
+        FZRTranslateLyrics(asked, ^(BOOL translated) {
+            typeof(self) view = weakView;
+            if (translated && view && [view->_song isEqualToString:asked]) [view restyle];
+        });
+    }
     BOOL translation = FZHidden(FZRKeyLyricsTranslation), pronunciation = FZHidden(FZRKeyLyricsPronunciation);
+    NSMutableArray<SGKaraokeLine *> *sungLines = [NSMutableArray array];
+    for (FZRLyricRow *row in _rows) if (row.line) [sungLines addObject:row.line];
+    BOOL japanese = pronunciation && FZLyricsLooksJapanese(sungLines);
     for (NSUInteger i = 0; i < _rows.count; i++) {
         FZRLyricRow *row = _rows[i];
         UIView *holder = [UIView new];
@@ -338,6 +367,11 @@ static NSString *FZRLyricsChoices(void) {
                 [holder addSubview:backing];
             }
             if (pronunciation && row.line.pronunciation.words.count) [holder addSubview:extraLabel(SGKaraokeLineText(row.line.pronunciation), kTagPronunciation)];
+            // Retrine: a line in another script, read in Latin letters, where the source gave no pronunciation.
+            else if (pronunciation) {
+                NSString *latin = FZLyricsRomanised(SGKaraokeLineText(row.line), japanese);
+                if (latin) [holder addSubview:extraLabel(latin, kTagPronunciation)];
+            }
             if (translation && row.line.translation.length) [holder addSubview:extraLabel(row.line.translation, kTagTranslation)];
             [holder addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)]];
         }
@@ -443,12 +477,14 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
     }
     lit[NSForegroundColorAttributeName] = [style sungColorForLineHeight:font.lineHeight];
     [text paintBase:unsung lit:lit];
+    // The style's glow, scaled by the look's; a style without one glows white on its sung words when the look asks.
+    CGFloat glow = FZRLyricsLookNow().glow;
     for (UILabel *label in @[text.base, text.lit]) {
-        if (style.glow) {
-            label.layer.shadowColor = style.glow.CGColor;
-            label.layer.shadowRadius = style.glowRadius;
+        if (glow > 0 && (style.glow || label == text.lit)) {
+            label.layer.shadowColor = (style.glow ?: UIColor.whiteColor).CGColor;
+            label.layer.shadowRadius = (style.glow ? style.glowRadius : 6) * glow;
             label.layer.shadowOffset = CGSizeZero;
-            label.layer.shadowOpacity = label == text.lit ? 1 : 0.35;
+            label.layer.shadowOpacity = style.glow ? (label == text.lit ? 1 : 0.35) : 0.45;
         } else {
             label.layer.shadowOpacity = 0;
         }
@@ -488,12 +524,13 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
 }
 
 - (void)restyleAnimated:(BOOL)animated {
-    CGFloat perLine = kBlurPerLine * (_style ? _style.blur : 1), dim = _style ? _style.dim : kLyricsDim;
+    CGFloat lookBlur = FZRLyricsLookNow().blur;
+    CGFloat perLine = kBlurPerLine * lookBlur * (_style ? _style.blur : 1), dim = _style ? _style.dim : kLyricsDim;
     for (NSUInteger i = 0; i < _lines.count && i < _rows.count; i++) {
         NSInteger distance = _current < 0 ? 1 : labs((NSInteger)i - _current);
         UIView *holder = _lines[i];
         FZRLyricRow *row = _rows[i];
-        blurLine(holder, MIN(kMaxBlur, perLine * distance), animated);
+        blurLine(holder, MIN(kMaxBlur * MAX(1, lookBlur), perLine * distance), animated);
         BOOL sung = distance == 0 && _current >= 0;
         NSNumber *was = objc_getAssociatedObject(holder, @selector(paintLine:row:sung:));
         if (row.line && (!was || was.boolValue != sung)) {
@@ -909,7 +946,8 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     AVRoutePickerView *_route;
     FZRRoundButton *_lyricsButton, *_queue;
     NSTimer *_timer;
-    NSString *_coverSong, *_downloadedSong;
+    NSString *_coverSong, *_downloadedSong, *_lovedSong;
+    NSString *_serverCoverSong;   // the song whose cover was asked of the server
     NSDictionary *_pending;          // the song a skip goes to, shown at once (NaviMus reports it only once it loads)
     NSString *_pendingFrom;          // the song playing when it was asked
     CFTimeInterval _pendingUntil;
@@ -953,6 +991,24 @@ static const CGFloat kCoverBelowHeader = 84, kControlsAboveFooter = 70, kTimesAb
     label.textColor = color;
     [self.view addSubview:label];
     return label;
+}
+
+// Shows `image` as the song's cover everywhere in the player.
+- (void)showCover:(UIImage *)image forSong:(NSString *)song {
+    if (!image) return;
+    BOOL animated = _cover.image != nil && self.view.window != nil;
+    if (animated) {
+        [UIView transitionWithView:_cover duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
+                        animations:^{ self->_cover.image = image; } completion:nil];
+    } else {
+        _cover.image = image;
+    }
+    [_field setArtwork:image identity:song animated:animated];
+    [_fluid setImage:image animated:animated];
+    [_visualizer setImage:image];
+    [_lyricsShader setImage:image];
+    _coverSong = song;
+    [self prefetchAnimatedCovers];
 }
 
 // chroma.pw's player: Fluid artwork (its Kawarp field) behind everything; the redesign's other fields as options.
@@ -1225,35 +1281,36 @@ static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
     NSString *song = FZNowPlayingSongID() ?: _title.text;
     // The check after a download stays with that song.
     BOOL downloaded = _downloadedSong && [song isEqualToString:_downloadedSong];
-    // Beside the title: spoti.pw's + (Add to Playlist, the default), or Download.
-    BOOL downloadButton = FZHidden(FZRKeyPlayerDownload);
-    [_download setSymbol:downloadButton ? (downloaded ? @"checkmark.circle.fill" : @"arrow.down.circle") : @"plus.circle"];
-    _download.accessibilityLabel = downloadButton ? @"Download" : @"Add to Playlist";
-    _download.glyph.tintColor = downloaded ? FZRAccent() : FZRPrimary();
+    BOOL loved = _lovedSong && [song isEqualToString:_lovedSong];
+    // Beside the title: spoti.pw's + (Add to Playlist, the default), Download or Love.
+    NSInteger choice = FZRButtonChoice(FZRKeyPlayerButton, FZRKeyPlayerDownload);
+    NSString *symbol = choice == 1 ? (downloaded ? @"checkmark.circle.fill" : @"arrow.down.circle")
+                     : choice == 2 ? (loved ? @"heart.fill" : @"heart") : @"plus.circle";
+    [_download setSymbol:symbol];
+    _download.accessibilityLabel = choice == 1 ? @"Download" : choice == 2 ? @"Love" : @"Add to Playlist";
+    _download.glyph.tintColor = (choice == 1 && downloaded) || (choice == 2 && loved) ? FZRAccent() : FZRPrimary();
     if (![song isEqualToString:_coverSong] || !_cover.image) {
-        UIImage *image = FZNowPlayingArtwork(CGSizeMake(600, 600));
-        if (!image) {
-            // NaviMus's copy on the phone when it gives the system no picture (offline, or after a relaunch).
-            NSDictionary *current = FZRNaviMusQueue()[@"current"];
-            id coverID = [current isKindOfClass:NSDictionary.class] && [current[@"id"] isEqual:song] ? current[@"coverArt"] : nil;
-            if ([coverID isKindOfClass:NSString.class]) image = FZRNaviMusCachedCover(coverID);
+        // The song's own cover first, by its cover ID: NaviMus's copy on the phone, else the server's. Now Playing's
+        // picture can still be the last song's for a moment after a skip, and taken then it stayed for the whole song
+        // (the user, build 101: COCOON's cover over a lyfëstyle song). It is only used for a song with no cover ID.
+        NSDictionary *current = FZRNaviMusQueue()[@"current"];
+        id coverID = [current isKindOfClass:NSDictionary.class] && [current[@"id"] isEqual:song] ? current[@"coverArt"] : nil;
+        if (![coverID isKindOfClass:NSString.class] || ![coverID length]) coverID = nil;
+        UIImage *image = coverID ? FZRNaviMusCachedCover(coverID) : FZNowPlayingArtwork(CGSizeMake(600, 600));
+        if (!image && coverID && ![song isEqualToString:_serverCoverSong]) {
+            _serverCoverSong = song;
+            NSURL *url = FZServerCoverURL(coverID, 900);
+            __weak typeof(self) weakPlayer = self;
+            if (url) FZServerImage(url, ^(UIImage *cover) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    typeof(self) player = weakPlayer;
+                    if (!player || ![song isEqualToString:FZNowPlayingSongID()]) return;
+                    // No server (offline): Now Playing's picture, by now the song's own.
+                    [player showCover:cover ?: FZNowPlayingArtwork(CGSizeMake(600, 600)) forSong:song];
+                });
+            });
         }
-        if (image) {
-            BOOL animated = _cover.image != nil && self.view.window != nil;
-            _coverSong = nil;   // a cover shown ahead from the cache is replaced by Now Playing's
-            if (animated) {
-                [UIView transitionWithView:_cover duration:FZRCrossfade options:UIViewAnimationOptionTransitionCrossDissolve
-                                animations:^{ self->_cover.image = image; } completion:nil];
-            } else {
-                _cover.image = image;
-            }
-            [_field setArtwork:image identity:song animated:animated];
-            [_fluid setImage:image animated:animated];
-            [_visualizer setImage:image];
-            [_lyricsShader setImage:image];
-            _coverSong = song;
-            [self prefetchAnimatedCovers];
-        }
+        if (image) [self showCover:image forSong:song];
         [self updateArtwork];
         if (_lyricsOpen && ![_lyrics showSong:FZNowPlayingSongID()]) {
             NSString *next = FZNowPlayingSongID();
@@ -2050,7 +2107,9 @@ static NSDictionary *currentSong(void) {
 
 - (void)titleButton {
     FZRPlayFeedback(FZRFeedbackAdd);
-    if (FZHidden(FZRKeyPlayerDownload)) { [self download]; return; }
+    NSInteger choice = FZRButtonChoice(FZRKeyPlayerButton, FZRKeyPlayerDownload);
+    if (choice == 1) { [self download]; return; }
+    if (choice == 2) { [self love]; return; }
     [self naviMusSongAction:@[@"Add to Playlist", @"Add to playlist", @"Add to a Playlist"] what:@"Add to playlist" dismissFirst:YES];
 }
 
@@ -2110,9 +2169,16 @@ static NSDictionary *currentSong(void) {
 }
 
 - (void)love {
+    NSString *song = FZNowPlayingSongID() ?: _title.text;
+    __weak typeof(self) weakSelf = self;
     FZRNaviMusPerform(@"LikeSongIntent", ^(BOOL ok, NSString *why) {
         FZLog("player: love → %d%@", ok, why ? [@" " stringByAppendingString:why] : @"");
-        if (ok) [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        if (!ok) return;
+        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        typeof(self) player = weakSelf;
+        if (!player) return;
+        player->_lovedSong = song;   // the heart fills for that song
+        [player refresh];
     });
 }
 
@@ -2294,8 +2360,8 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *miniPrevious = FZWithSymbol(FZOptionRow(@"Previous", nil, @"fz.redesign.mini.previous"), @"backward");
     FZModRow *miniNext = FZWithSymbol(FZSwitchRow(@"Next", nil, @"fz.redesign.mini.next"), @"forward");
     FZModRow *miniAirPlay = FZWithSymbol(FZOptionRow(@"AirPlay", nil, @"fz.redesign.mini.airplay"), @"airplayaudio");
-    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"+ (Add to Playlist)", @"Beside play.", @"fz.redesign.mini.download"), @"plus.circle");
-    FZModRow *miniDownloadInstead = FZWithSymbol(FZHideRow(@"Download instead of +", nil, FZRKeyMiniDownloadInstead), @"arrow.down.circle");
+    FZModRow *miniDownload = FZWithSymbol(FZSwitchRow(@"Button beside play", @"+, Download or Love, as chosen below.", @"fz.redesign.mini.download"), @"plus.circle");
+    FZModRow *miniDownloadInstead = FZWithSymbol(FZChoiceRow(@"Button beside play", nil, FZRKeyMiniButton, @[@"+ (Add to Playlist)", @"Download", @"Love"], 0), @"arrow.down.circle");
     FZModRow *miniProgress = FZWithSymbol(FZSwitchRow(@"Progress line", nil, @"fz.redesign.mini.progress"), @"minus");
     FZModRow *miniRound = FZWithSymbol(FZSwitchRow(@"Round cover", nil, @"fz.redesign.mini.roundArtwork"), @"circle");
     FZModRow *miniSwipe = FZWithSymbol(FZSwitchRow(@"Swipe to change song", nil, @"fz.redesign.mini.swipe"), @"hand.draw");
@@ -2305,7 +2371,9 @@ NSArray *FZRPlayerOptionSections(void) {
     FZModRow *fluidLook = FZWithSymbol(FZPageRow(@"Fluid artwork", ^UIViewController *{ return FZRFluidOptionsPage(); }), @"drop");
     fluidLook.subtitle = @"Preset, speed, warp, grain, blur, saturation, brightness.";
     FZModRow *slot = FZWithSymbol(FZChoiceRow(@"Right of next", @"The button after next.", FZRKeyPlayerRightSlot, @[@"Sleep timer", @"Repeat"], 0), @"timer");
-    FZModRow *download = FZWithSymbol(FZHideRow(@"Download beside the title", @"In place of + (Add to playlist).", FZRKeyPlayerDownload), @"arrow.down.circle");
+    FZRButtonChoice(FZRKeyPlayerButton, FZRKeyPlayerDownload);   // the old switch's choice, carried over before the row reads it
+    FZRButtonChoice(FZRKeyMiniButton, FZRKeyMiniDownloadInstead);
+    FZModRow *download = FZWithSymbol(FZChoiceRow(@"Button beside the title", nil, FZRKeyPlayerButton, @[@"+ (Add to Playlist)", @"Download", @"Love"], 0), @"plus.circle");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle", nil, FZRKeyPlayerShuffle), @"shuffle");
     FZModRow *repeat = FZWithSymbol(FZSwitchRow(@"Repeat", nil, FZRKeyPlayerRepeat), @"repeat");
     FZModRow *times = FZWithSymbol(FZSwitchRow(@"Elapsed and remaining", nil, FZRKeyPlayerTimes), @"clock");

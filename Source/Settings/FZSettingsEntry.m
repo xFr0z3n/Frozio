@@ -1,3 +1,4 @@
+#import "Redesign/FZRSnappy.h"
 #import "FZSettingsEntry.h"
 #import "FZSettingsPage.h"
 #import "Core/FZHook.h"
@@ -85,6 +86,8 @@ static void fz_entryViewDidAppear(UIViewController *self, SEL _cmd, BOOL animate
     ((void (*)(id, SEL, BOOL))fz_origViewDidAppear)(self, _cmd, animated);
     @try {
         if (FZIsNaviMusSettingsRoot(self)) FZEnsureEntry(self);
+        // A page appearing is a moment nothing may be over the screen: a tint left greyed is set back.
+        FZUndimIfNothingPresented();
     } @catch (NSException *e) {
         FZLogError("settings entry: %@", e); // never take NaviMus down
     }

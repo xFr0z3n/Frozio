@@ -382,12 +382,13 @@ static Reply handle(NSString *path, NSDictionary<NSString *, NSString *> *q) {
     }
     if ([path isEqualToString:@"/set"]) {
         NSString *key = q[@"k"], *value = q[@"v"], *kind = q[@"type"] ?: @"string";
-        if (!key.length) return fail(400, @"k= v= type=bool|int|double|string|delete");
+        if (!key.length) return fail(400, @"k= v= type=bool|int|double|string|list|delete");
         NSUserDefaults *d = [q[@"std"] isEqualToString:@"1"] ? NSUserDefaults.standardUserDefaults : [FZSettings defaults];
         if ([kind isEqualToString:@"delete"]) [d removeObjectForKey:key];
         else if ([kind isEqualToString:@"bool"]) [d setBool:value.boolValue forKey:key];
         else if ([kind isEqualToString:@"int"]) [d setInteger:value.integerValue forKey:key];
         else if ([kind isEqualToString:@"double"]) [d setDouble:value.doubleValue forKey:key];
+        else if ([kind isEqualToString:@"list"]) [d setObject:[value componentsSeparatedByString:@","] forKey:key];
         else [d setObject:value ?: @"" forKey:key];
         return text([NSString stringWithFormat:@"%@ = %@\n", key, [d objectForKey:key]]);
     }

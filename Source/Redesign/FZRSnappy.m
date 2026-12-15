@@ -48,6 +48,37 @@ void FZSnappyBurst(void) {
     });
 }
 
+// A window left dimmed with nothing over it: grey bars and a grey tab icon after a menu or sheet closed (the user,
+// build 101). UIKit dims the window's views while something is presented and should undim them when it goes; when
+// nothing is presented any more and a view is still dimmed, it is set back. Logged, to find what left it so.
+static BOOL presentsSomething(UIWindow *window) {
+    UIViewController *root = window.rootViewController;
+    return root.presentedViewController != nil;
+}
+static void undimView(UIView *view, NSString *window, NSUInteger depth) {
+    if (view.tintAdjustmentMode == UIViewTintAdjustmentModeDimmed) {
+        view.tintAdjustmentMode = UIViewTintAdjustmentModeAutomatic;
+        FZLog("snappy: undimmed %@ left dimmed in %@ with nothing presented", NSStringFromClass(view.class), window);
+    }
+    if (depth >= 6) return;
+    for (UIView *sub in view.subviews) undimView(sub, window, depth + 1);
+}
+void FZUndimIfNothingPresented(void) {
+    static BOOL scheduled;   // many calls in a moment are one check
+    if (scheduled) return;
+    scheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.hidden || presentsSomething(window)) continue;
+                undimView(window, NSStringFromClass(window.class), 0);
+            }
+        }
+        scheduled = NO;
+    });
+}
+
 static IMP fz_origPresent, fz_origDismiss, fz_origPush, fz_origPop, fz_origSetVCs, fz_origPopToRoot;
 
 static BOOL snappy(void) { return [[FZSettings defaults] boolForKey:FZKeySnappy]; }
@@ -72,6 +103,7 @@ static void fz_dismiss(UIViewController *self, SEL _cmd, BOOL animated, id compl
         if (keepsAnimation(leaving)) FZSnappyBurst(); else animated = NO;
     }
     ((void (*)(id, SEL, BOOL, id))fz_origDismiss)(self, _cmd, animated, completion);
+    FZUndimIfNothingPresented();
 }
 static void fz_push(UINavigationController *self, SEL _cmd, UIViewController *vc, BOOL animated) {
     if (snappy()) animated = NO;
@@ -104,6 +136,7 @@ static void fz_menuDismiss(id self, SEL _cmd) {
 static void fz_menuEnded(id self, SEL _cmd, id interaction, id presentation, NSUInteger reason) {
     FZSnappyBurst();
     ((void (*)(id, SEL, id, id, NSUInteger))fz_origMenuEnded)(self, _cmd, interaction, presentation, reason);
+    FZUndimIfNothingPresented();
 }
 
 void FZInstallSnappy(void) {
@@ -120,7 +153,7 @@ void FZInstallSnappy(void) {
     // A window left fast by an older build is put back to normal speed.
     for (NSNotificationName name in @[UIWindowDidBecomeVisibleNotification, UISceneDidActivateNotification, UIApplicationDidBecomeActiveNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *n) { if (sBursts == 0) setSpeed(1); }];
+                                                    usingBlock:^(NSNotification *n) { if (sBursts == 0) setSpeed(1); FZUndimIfNothingPresented(); }];
     }
     FZLog("snappy: %@ (pages and sheets unanimated, menus sped up)", [[FZSettings defaults] boolForKey:FZKeySnappy] ? @"on" : @"off");
 }

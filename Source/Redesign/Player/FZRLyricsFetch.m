@@ -7,6 +7,10 @@
 #import "Prefs/FZSettings.h"
 #import "Lyrics/Taurus/TLShim.h"
 #import "Lyrics/Taurus/LyricsSources.h"
+#import "Lyrics/Retrine/RTKit.h"
+#import "Lyrics/Retrine/RTTranslate.h"
+#import "Lyrics/FZLyricsTranslator.h"
+#import <objc/runtime.h>
 #import "Core/FZLog.h"
 
 NSString *const FZKeyLyricsLRCLIB = @"fz.lyrics.lrclib";
@@ -20,16 +24,16 @@ static NSMutableSet<NSString *> *sMissing;                             // "songI
 
 NSArray<NSArray<NSString *> *> *FZRLyricsSources(void) {
     return @[@[FZRLyricsAutomatic, @"Automatic"], @[@"navimus", @"NaviMus"], @[@"server", @"Your server"],
-             @[@"binilyrics", @"BiniLyrics"], @[@"musixmatch", @"Musixmatch"], @[@"unison", @"Unison"], @[@"netease", @"NetEase"],
+             @[@"binilyrics", @"BiniLyrics"], @[@"lyricsplus", @"LyricsPlus"], @[@"musixmatch", @"Musixmatch"], @[@"unison", @"Unison"], @[@"netease", @"NetEase"],
              @[@"lrclib", @"LRCLIB"], @[@"qqmusic", @"QQ Music"], @[@"kugou", @"KuGou"], @[FZRLyricsImported, @"Imported LRC"]];
 }
 
 static NSDictionary<NSString *, SGLyricsAsk> *taurusAsks(void) {
-    return @{@"binilyrics": SGBiniLyricsAsk, @"musixmatch": SGMusixmatchAsk, @"unison": SGUnisonAsk, @"netease": SGNetEaseAsk,
+    return @{@"binilyrics": SGBiniLyricsAsk, @"lyricsplus": SGLyricsPlusAsk, @"musixmatch": SGMusixmatchAsk, @"unison": SGUnisonAsk, @"netease": SGNetEaseAsk,
              @"lrclib": SGLrcLibAsk, @"qqmusic": SGQQMusicAsk, @"kugou": SGKuGouAsk};
 }
 static NSArray<NSString *> *taurusOrder(void) {
-    return @[@"binilyrics", @"musixmatch", @"unison", @"netease", @"lrclib", @"qqmusic", @"kugou"];
+    return @[@"binilyrics", @"lyricsplus", @"musixmatch", @"unison", @"netease", @"lrclib", @"qqmusic", @"kugou"];
 }
 
 NSString *FZRLyricsSourceForSong(NSString *songID) {
@@ -122,6 +126,114 @@ static FZSyncedLyrics *importedLyrics(NSString *songID) {
     return lrc ? FZRLyricsFromLRC(lrc, songID, @"imported") : nil;
 }
 
+#pragma mark offline (Retrine's LyricsStore, rebuilt for Frozio)
+
+// Lyrics found online are kept on the phone, one file per song and chosen source, so they show again at once and
+// offline. Only lyrics that passed the right-song check are kept; a miss is never kept (asked again next launch).
+static NSString *storeDir(void) {
+    static NSString *dir;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        dir = [support.path stringByAppendingPathComponent:@"Frozio/LyricsStore"];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    });
+    return dir;
+}
+
+static NSString *storePath(NSString *key) {
+    NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:|"];
+    NSString *name = [[key componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
+    return [storeDir() stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"json"]];
+}
+
+static NSDictionary *wordJSON(SGKaraokeWord *word) {
+    return @{@"t": word.text ?: @"", @"s": @(word.start), @"e": @(word.end), @"j": @(word.joined)};
+}
+
+static NSDictionary *lineJSON(SGKaraokeLine *line) {
+    NSMutableArray *words = [NSMutableArray array];
+    for (SGKaraokeWord *word in line.words) [words addObject:wordJSON(word)];
+    NSMutableDictionary *json = [@{@"w": words, @"s": @(line.start), @"e": @(line.end), @"a": @(line.align), @"m": @(line.timing)} mutableCopy];
+    if (line.voice) json[@"v"] = line.voice;
+    if (line.translation) json[@"tr"] = line.translation;
+    if (line.translationMade) json[@"tm"] = @YES;
+    if (line.backing) json[@"b"] = lineJSON(line.backing);
+    if (line.pronunciation) json[@"p"] = lineJSON(line.pronunciation);
+    return json;
+}
+
+static SGKaraokeLine *lineFromJSON(NSDictionary *json) {
+    if (![json isKindOfClass:NSDictionary.class] || ![json[@"w"] isKindOfClass:NSArray.class]) return nil;
+    NSMutableArray<SGKaraokeWord *> *words = [NSMutableArray array];
+    for (NSDictionary *w in json[@"w"]) {
+        if (![w isKindOfClass:NSDictionary.class] || ![w[@"t"] isKindOfClass:NSString.class]) return nil;
+        SGKaraokeWord *word = [SGKaraokeWord new];
+        word.text = w[@"t"];
+        word.start = [w[@"s"] integerValue];
+        word.end = [w[@"e"] integerValue];
+        word.joined = [w[@"j"] boolValue];
+        [words addObject:word];
+    }
+    SGKaraokeLine *line = [SGKaraokeLine new];
+    line.words = words;
+    line.start = [json[@"s"] integerValue];
+    line.end = [json[@"e"] integerValue];
+    line.align = [json[@"a"] unsignedIntegerValue] == SGKaraokeAlignTrailing ? SGKaraokeAlignTrailing : SGKaraokeAlignLeading;
+    NSUInteger timing = [json[@"m"] unsignedIntegerValue];
+    line.timing = timing <= SGKaraokeTimingNone ? (SGKaraokeTiming)timing : SGKaraokeTimingLine;
+    if ([json[@"v"] isKindOfClass:NSString.class]) line.voice = json[@"v"];
+    if ([json[@"tr"] isKindOfClass:NSString.class]) line.translation = json[@"tr"];
+    line.translationMade = [json[@"tm"] boolValue];
+    line.backing = json[@"b"] ? lineFromJSON(json[@"b"]) : nil;
+    line.pronunciation = json[@"p"] ? lineFromJSON(json[@"p"]) : nil;
+    return line;
+}
+
+static void storeLyrics(NSString *key, NSString *songID, FZSyncedLyrics *lyrics) {
+    if (!key.length || !lyrics.lines.count) return;
+    NSMutableArray *lines = [NSMutableArray array];
+    for (FZLyricLine *line in lyrics.lines) [lines addObject:@{@"start": @(line.start), @"value": line.text ?: @""}];
+    NSMutableDictionary *file = [@{@"songID": songID, @"synced": @YES, @"offset": @(lyrics.offset), @"source": lyrics.source ?: @"",
+                                   @"syncedLines": lines, @"frozioStore": @1} mutableCopy];
+    if (lyrics.karaokeLines.count) {
+        NSMutableArray *karaoke = [NSMutableArray array];
+        for (SGKaraokeLine *line in lyrics.karaokeLines) [karaoke addObject:lineJSON(line)];
+        file[@"karaoke"] = karaoke;
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:file options:0 error:nil];
+    NSString *path = storePath(key);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [data writeToFile:path atomically:YES]; });
+}
+
+static FZSyncedLyrics *storedLyrics(NSString *key) {
+    NSData *data = [NSData dataWithContentsOfFile:storePath(key)];
+    if (!data) return nil;
+    FZSyncedLyrics *lyrics = FZSyncedLyricsFromJSON(data, NULL);
+    if (!lyrics) return nil;
+    id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    NSArray *karaoke = [root isKindOfClass:NSDictionary.class] ? root[@"karaoke"] : nil;
+    if ([karaoke isKindOfClass:NSArray.class] && karaoke.count) {
+        NSMutableArray<SGKaraokeLine *> *lines = [NSMutableArray array];
+        for (NSDictionary *json in karaoke) {
+            SGKaraokeLine *line = lineFromJSON(json);
+            if (!line) { lines = nil; break; }
+            [lines addObject:line];
+        }
+        if (lines.count) lyrics.karaokeLines = lines;
+    }
+    return lyrics;
+}
+
+// Every saved song's lyrics removed (Settings → Lyrics → Clear saved lyrics).
+void FZRClearStoredLyrics(void) {
+    [NSFileManager.defaultManager removeItemAtPath:storeDir() error:nil];
+    [NSFileManager.defaultManager createDirectoryAtPath:storeDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    [sFetched removeAllObjects];
+    [sMissing removeAllObjects];
+    FZLog("lyrics: saved lyrics cleared");
+}
+
 #pragma mark fetching
 
 FZSyncedLyrics *FZRKnownLyrics(NSString *songID) {
@@ -132,7 +244,16 @@ FZSyncedLyrics *FZRKnownLyrics(NSString *songID) {
         FZSyncedLyrics *saved = FZNaviMusSyncedLyrics(songID);
         if (saved) return saved;
     }
-    return sFetched[cacheKey(songID)];
+    NSString *ck = cacheKey(songID);
+    FZSyncedLyrics *fetched = sFetched[ck];
+    if (fetched) return fetched;
+    if ([source isEqualToString:@"navimus"]) return nil;
+    FZSyncedLyrics *stored = storedLyrics(ck);
+    if (stored) {
+        if (!sFetched) sFetched = [NSMutableDictionary dictionary];
+        sFetched[ck] = stored;
+    }
+    return stored;
 }
 
 static void askServer(NSString *songID, void (^done)(FZSyncedLyrics *)) {
@@ -295,7 +416,7 @@ void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZS
         [waiting removeObjectForKey:ck];
         if (!sFetched) sFetched = [NSMutableDictionary dictionary];
         if (!sMissing) sMissing = [NSMutableSet set];
-        if (lyrics) sFetched[ck] = lyrics;
+        if (lyrics) { sFetched[ck] = lyrics; storeLyrics(ck, songID, lyrics); }
         else [sMissing addObject:ck];
         FZLog("lyrics: %@ for %@ from %@ (%@)", lyrics ? @"synced lines" : @"none", songID, from, source);
         // Only if the song's choice hasn't changed meanwhile.
@@ -319,4 +440,69 @@ void FZRFetchLyrics(NSString *songID, NSDictionary *info, void (^completion)(FZS
         // (the user, build 97: lyfëstyle [V1]'s songs "dont fully work").
     }
     runPasses(passes, 0, songID, info ?: @{}, finish);
+}
+
+#pragma mark translation (Retrine's, through Google)
+
+static const void *kTranslatedInto = &kTranslatedInto;
+static NSString *const kTranslatedLanguagesKey = @"fz.lyrics.translatedInto";   // {songID: language}
+
+static NSString *storedLanguage(NSString *songID) {
+    id language = [[FZSettings defaults] dictionaryForKey:kTranslatedLanguagesKey][songID];
+    return [language isKindOfClass:NSString.class] ? language : nil;
+}
+
+static void noteStoredLanguage(NSString *songID, NSString *language) {
+    NSMutableDictionary *all = [[[FZSettings defaults] dictionaryForKey:kTranslatedLanguagesKey] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (all.count > 2000) [all removeAllObjects];
+    all[songID] = language;
+    [[FZSettings defaults] setObject:all forKey:kTranslatedLanguagesKey];
+}
+
+void FZRTranslateLyrics(NSString *songID, void (^done)(BOOL translated)) {
+    void (^answer)(BOOL) = ^(BOOL translated) { dispatch_async(dispatch_get_main_queue(), ^{ done(translated); }); };
+    FZSyncedLyrics *lyrics = FZHidden(FZKeyLyricsGoogleTranslate) && songID.length ? FZRKnownLyrics(songID) : nil;
+    if (!lyrics) { answer(NO); return; }
+    NSString *target = FZLyricsTranslateTarget();
+    // Once per lyrics and language, asked or in flight.
+    if ([objc_getAssociatedObject(lyrics, kTranslatedInto) isEqual:target]) { answer(NO); return; }
+    NSArray<SGKaraokeLine *> *lines = lyrics.karaokeLines;
+    if (!lines.count) {
+        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+        NSMutableArray<NSString *> *texts = [NSMutableArray array];
+        for (FZLyricLine *line in lyrics.lines) { [starts addObject:@(line.start)]; [texts addObject:line.text ?: @""]; }
+        lines = SGKaraokeEstimatedLines(starts, texts);
+    }
+    // The source's own translation is kept.
+    for (SGKaraokeLine *line in lines) if (line.translation.length && !line.translationMade) { answer(NO); return; }
+    // Translated before (a saved copy) into this language: nothing to do. objc's note is lost across launches, so the
+    // saved copy keeps the language too.
+    if ([storedLanguage(songID) isEqualToString:target] && lines.firstObject && [lines indexOfObjectPassingTest:^BOOL(SGKaraokeLine *l, NSUInteger i, BOOL *stop) { return l.translationMade; }] != NSNotFound) {
+        objc_setAssociatedObject(lyrics, kTranslatedInto, target, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        answer(NO);
+        return;
+    }
+    if (!lines.count) { answer(NO); return; }
+    objc_setAssociatedObject(lyrics, kTranslatedInto, target, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    for (SGKaraokeLine *line in lines) [texts addObject:SGKaraokeLineText(line) ?: @""];
+    FZTranslateTexts(texts, target, ^(NSArray<NSString *> *translated) {
+        if (translated.count != lines.count) { objc_setAssociatedObject(lyrics, kTranslatedInto, nil, OBJC_ASSOCIATION_COPY_NONATOMIC); done(NO); return; }
+        NSMutableArray<SGKaraokeLine *> *copies = [NSMutableArray array];
+        BOOL any = NO;
+        for (NSUInteger i = 0; i < lines.count; i++) {
+            SGKaraokeLine *copy = [lines[i] copy];
+            copy.translation = translated[i].length ? translated[i] : nil;
+            copy.translationMade = translated[i].length > 0;
+            any = any || translated[i].length > 0;
+            [copies addObject:copy];
+        }
+        if (!any) { done(NO); return; }
+        lyrics.karaokeLines = copies;
+        // Kept with the saved lyrics, so the translation shows offline too.
+        NSString *ck = cacheKey(songID);
+        if (sFetched[ck] == lyrics) storeLyrics(ck, songID, lyrics);
+        noteStoredLanguage(songID, target);
+        done(YES);
+    });
 }
