@@ -1,9 +1,10 @@
-// No ">" on NaviMus's artist rows (the user, build 101): the small chevron SwiftUI draws at the right end of each row
+// No ">" on NaviMus's artist rows and beside the name on its artist page (the user, build 101): the small chevron SwiftUI draws at the right end of each row
 // of Library → Artists (and Favorite Artists, and their search) is made invisible. The row is still the whole tap
 // target, so tapping anywhere on it, where the chevron was too, opens the artist as before. Only pages titled
 // "…Artists" are touched; every other list keeps its chevrons.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import "Redesign/FZRAppLook.h"
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
@@ -58,7 +59,97 @@ static void fz_cellLayout(UICollectionViewCell *self, SEL _cmd) {
     dispatch_async(dispatch_get_main_queue(), ^{ if (weak) hideChevrons(weak); });
 }
 
+#pragma mark - the artist page's name
+
+// NaviMus's artist page (ArtistWrapper from Library, ArtistDetailView from a song): the name and its ">" are centred
+// together under the picture. The ">" (a small shape just right of the name, level with it) is made invisible and the
+// name moved right by half the room it took, so the name is centred alone. The name stays NaviMus's button.
+static char kArtistTimerKey, kShiftKey;
+
+static NSString *pageTypeOf(UIViewController *vc) {
+    Class bridge = NSClassFromString(@"FZNaviMus");
+    SEL sel = NSSelectorFromString(@"pageType:");
+    return [bridge respondsToSelector:sel] ? ((NSString *(*)(id, SEL, id))objc_msgSend)(bridge, sel, vc) : nil;
+}
+
+static BOOL isArtistPage(UIViewController *vc) {
+    NSString *type = pageTypeOf(vc);
+    return [type hasSuffix:@".ArtistWrapper"] || [type hasSuffix:@".ArtistDetailView"];
+}
+
+static void fixNameChevron(UIViewController *vc) {
+    UIView *root = vc.view;
+    if (!root.window) return;
+    NSMutableArray<UIView *> *walk = [NSMutableArray arrayWithObject:root];
+    NSUInteger seen = 0;
+    while (walk.count && seen < 400) {
+        UIView *container = walk.firstObject;
+        [walk removeObjectAtIndex:0];
+        seen++;
+        for (UIView *shape in container.subviews) {
+            CGSize size = shape.bounds.size;
+            if (![NSStringFromClass(shape.class) containsString:@"ShapeHitTestingView"] || size.width < 6 || size.width > 16
+                || size.height < 12 || size.height > 24) continue;
+            // The name: a drawn text just left of it (within 20 pt), level with it.
+            CGRect chevron = shape.frame;
+            for (UIView *name in container.subviews) {
+                if (name == shape || ![NSStringFromClass(name.class) containsString:@"CGDrawingView"]) continue;
+                CGRect text = name.layer.frame;
+                NSNumber *shifted = objc_getAssociatedObject(name, &kShiftKey);
+                if (shifted) text = CGRectOffset(text, -shifted.doubleValue, 0);
+                CGFloat gap = CGRectGetMinX(chevron) - CGRectGetMaxX(text);
+                if (gap < 0 || gap > 20 || fabs(CGRectGetMidY(text) - CGRectGetMidY(chevron)) > 8) continue;
+                if (shape.alpha > 0) shape.alpha = 0;
+                CGFloat shift = round((CGRectGetMaxX(chevron) - CGRectGetMaxX(text)) / 2);
+                if (!shifted || shifted.doubleValue != shift) {
+                    objc_setAssociatedObject(name, &kShiftKey, @(shift), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    name.transform = CGAffineTransformMakeTranslation(shift, 0);
+                }
+                return;
+            }
+        }
+        // The header is near the top of the page: only views that reach into its first 500 pt.
+        for (UIView *sub in container.subviews) {
+            if (CGRectGetMinY([sub convertRect:sub.bounds toView:root]) < 500) [walk addObject:sub];
+        }
+    }
+}
+
+static IMP fz_origAppear, fz_origDisappear;
+static void fz_appear(UIViewController *self, SEL _cmd, BOOL animated) {
+    ((void (*)(id, SEL, BOOL))fz_origAppear)(self, _cmd, animated);
+    if (!isArtistPage(self)) return;
+    fixNameChevron(self);
+    // SwiftUI redraws the header as it loads and scrolls: checked again while the page is on screen.
+    NSTimer *old = objc_getAssociatedObject(self, &kArtistTimerKey);
+    [old invalidate];
+    __weak UIViewController *weak = self;
+    NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) {
+        UIViewController *vc = weak;
+        if (!vc || !vc.view.window) { [t invalidate]; return; }
+        fixNameChevron(vc);
+    }];
+    objc_setAssociatedObject(self, &kArtistTimerKey, timer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void fz_disappear(UIViewController *self, SEL _cmd, BOOL animated) {
+    ((void (*)(id, SEL, BOOL))fz_origDisappear)(self, _cmd, animated);
+    NSTimer *timer = objc_getAssociatedObject(self, &kArtistTimerKey);
+    if (!timer) return;
+    [timer invalidate];
+    objc_setAssociatedObject(self, &kArtistTimerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static IMP fz_origPageLayout;
+static void fz_pageLayout(UIViewController *self, SEL _cmd) {
+    ((void (*)(id, SEL))fz_origPageLayout)(self, _cmd);
+    if (objc_getAssociatedObject(self, &kArtistTimerKey)) fixNameChevron(self);
+}
+
 void FZRInstallArtistChevrons(void) {
+    BOOL appear = FZHookInstanceMethod(UIViewController.class, @selector(viewDidAppear:), "v@:B", (IMP)fz_appear, &fz_origAppear, "artists.name.appear");
+    BOOL gone = FZHookInstanceMethod(UIViewController.class, @selector(viewDidDisappear:), "v@:B", (IMP)fz_disappear, &fz_origDisappear, "artists.name.disappear");
+    BOOL layout = FZHookInstanceMethod(UIViewController.class, @selector(viewDidLayoutSubviews), "v@:", (IMP)fz_pageLayout, &fz_origPageLayout, "artists.name.layout");
+    FZLog("artist name chevron: %d/%d/%d", appear, gone, layout);
     if (!FZRRedesignActive()) return;
     BOOL ok = FZHookInstanceMethod(UICollectionViewCell.class, @selector(layoutSubviews), "v@:", (IMP)fz_cellLayout, &fz_origCellLayout, "artists.chevrons");
     FZLog("artist chevrons: %@", ok ? @"installed" : @"NOT installed");
