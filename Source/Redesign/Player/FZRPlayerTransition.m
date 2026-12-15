@@ -23,6 +23,25 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     return fn(owner, sel);
 }
 
+// The reveal window's layer says who takes its animations away early (the open ran 60 ms of 500 on device, build 86).
+@interface FZRRevealLayer : CALayer
+@end
+@implementation FZRRevealLayer
+- (void)removeAllAnimations {
+    if (self.animationKeys.count) FZLog("player transition: reveal animations all removed by\n%@", [NSThread.callStackSymbols componentsJoinedByString:@"\n"]);
+    [super removeAllAnimations];
+}
+- (void)removeAnimationForKey:(NSString *)key {
+    if ([self animationForKey:key]) FZLog("player transition: reveal animation %@ removed by\n%@", key, [NSThread.callStackSymbols componentsJoinedByString:@"\n"]);
+    [super removeAnimationForKey:key];
+}
+@end
+@interface FZRRevealView : UIView
+@end
+@implementation FZRRevealView
++ (Class)layerClass { return FZRRevealLayer.class; }
+@end
+
 @implementation FZRPlayerAnimator
 
 - (NSTimeInterval)transitionDuration:(id<UIViewControllerContextTransitioning>)context {
@@ -47,7 +66,7 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
 
     // The reveal: a rounded window in the player's own coordinates (they include a swipe's offset when closing).
     // Closing after a swipe goes on from the window the swipe left (FZRPlayer's shrinkTowardMini:).
-    UIView *window = !self.presenting && view.maskView ? view.maskView : [UIView new];
+    UIView *window = !self.presenting && view.maskView ? view.maskView : [FZRRevealView new];
     window.backgroundColor = UIColor.blackColor;
     window.layer.cornerCurve = kCACornerCurveContinuous;
     CGRect small = [container convertRect:miniFrame toView:view];
@@ -106,8 +125,8 @@ static UIImageView *imageViewFor(id owner, NSString *selector) {
     CFTimeInterval began = CACurrentMediaTime();
     [animator addCompletion:^(UIViewAnimatingPosition position) {
         BOOL cancelled = context.transitionWasCancelled;
-        FZLog("player transition: %@ done after %.0f ms (position %ld, cancelled %d)", presenting ? @"open" : @"close",
-              (CACurrentMediaTime() - began) * 1000, (long)position, cancelled);
+        FZLog("player transition: %@ done after %.0f ms (position %ld, cancelled %d, mask still %d, player in window %d, keys left %@)", presenting ? @"open" : @"close",
+              (CACurrentMediaTime() - began) * 1000, (long)position, cancelled, view.maskView == window, view.window != nil, window.layer.animationKeys);
         view.maskView = nil;
         [flyer removeFromSuperview];
         playerArt.alpha = 1;
