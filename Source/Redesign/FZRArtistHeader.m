@@ -18,7 +18,7 @@
 
 NSString *const FZRKeyArtistHeader = @"fz.redesign.artist.header";
 
-static char kHeaderKey, kLoadedKey, kLovedKey, kNameKey, kInfoKey, kPictureKey, kTriedKey, kBarKey;
+static char kHeaderKey, kLoadedKey, kLovedKey, kHeartReadKey, kNameKey, kInfoKey, kPictureKey, kTriedKey, kBarKey;
 
 // The artist page showing our header: its name is hidden from the bar (FZRBarButtons asks), and a new scroll view
 // on it (NaviMus's list/grid switch) gets the header before it's ever drawn.
@@ -137,6 +137,23 @@ static void refresh(UIViewController *vc, UIImage *picture) {
     FZRArtistHeaderSet(header, picture, name, info, [objc_getAssociatedObject(vc, &kLovedKey) boolValue]);
 }
 
+// NaviMus's own heart, read from its accessibility: whether the artist is loved as NaviMus has it now. -1 when it
+// can't tell (no such element, or one that reads the same either way).
+static NSInteger naviMusLoved(UIViewController *vc) {
+    UIView *header = objc_getAssociatedObject(vc, &kHeaderKey);
+    for (id element in FZRAccessibilityElementsIn(vc.view)) {
+        if ([element isKindOfClass:UIView.class] && header && [(UIView *)element isDescendantOfView:header]) continue;
+        NSString *label = [element accessibilityLabel];
+        if (![@[@"Love", @"Unlove", @"Favourite", @"Unfavourite", @"Favorite", @"Unfavorite", @"Loved", @"Favourited", @"Favorited"] containsObject:label ?: @""]) continue;
+        if ([label hasPrefix:@"Un"] || [label hasSuffix:@"d"]) return [label hasSuffix:@"d"];
+        if ([element accessibilityTraits] & UIAccessibilityTraitSelected) return 1;
+        NSString *value = [[element accessibilityValue] lowercaseString];
+        if (value.length) return [@[@"1", @"on", @"loved", @"favourite", @"favorite", @"selected"] containsObject:value];
+        return -1;
+    }
+    return -1;
+}
+
 static void load(UIViewController *vc) {
     objc_setAssociatedObject(vc, &kTriedKey, NSDate.date, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NSString *artistID = pageString(vc, @"artistId") ?: pageString(vc, @"artist.id");
@@ -150,7 +167,8 @@ static void load(UIViewController *vc) {
         NSDictionary *artist = [response[@"artist"] isKindOfClass:NSDictionary.class] ? response[@"artist"] : nil;
         if (!page || !artist) { if (error) FZLog("artist header: %@", error.localizedDescription); return; }
         objc_setAssociatedObject(page, &kLoadedKey, artist, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(page, &kLovedKey, @(artist[@"starred"] != nil), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSInteger shown = naviMusLoved(page);
+        objc_setAssociatedObject(page, &kLovedKey, @(shown >= 0 ? shown == 1 : artist[@"starred"] != nil), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!objc_getAssociatedObject(page, &kNameKey) && [artist[@"name"] isKindOfClass:NSString.class])
             objc_setAssociatedObject(page, &kNameKey, artist[@"name"], OBJC_ASSOCIATION_COPY_NONATOMIC);
         refresh(page, nil);
@@ -187,9 +205,21 @@ static void wire(UIViewController *vc, UIView *header) {
             FZLog("artist header: no love");
             return;
         }
-        BOOL loved = ![objc_getAssociatedObject(page, &kLovedKey) boolValue];
+        NSInteger before = naviMusLoved(page);
+        BOOL loved = before >= 0 ? !before : ![objc_getAssociatedObject(page, &kLovedKey) boolValue];
         objc_setAssociatedObject(page, &kLovedKey, @(loved), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         refresh(page, nil);
+        FZLog("artist header: heart tapped, NaviMus's was %ld, now %d", (long)before, loved);
+        // Then as NaviMus has it once its own heart has changed (and the server, a moment later).
+        __weak UIViewController *weakPage = page;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *p = weakPage;
+            NSInteger now = p ? naviMusLoved(p) : -1;
+            if (now < 0) return;
+            objc_setAssociatedObject(p, &kLovedKey, @(now == 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            refresh(p, nil);
+            FZLog("artist header: NaviMus's heart now %ld", (long)now);
+        });
     }] forControlEvents:UIControlEventTouchUpInside];
     // The name opens what NaviMus's name opens (the artist's details).
     UILabel *title = FZRArtistHeaderTitle(header);
@@ -407,6 +437,16 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     NSDate *tried = objc_getAssociatedObject(vc, &kTriedKey);
     if (!objc_getAssociatedObject(vc, &kPictureKey) && (!tried || -tried.timeIntervalSinceNow > 4)) load(vc);
     hideBar(vc);
+    // The heart as NaviMus has it, read again at most once a second (coming back to the page, or loved elsewhere).
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - [objc_getAssociatedObject(vc, &kHeartReadKey) doubleValue] > 1) {
+        objc_setAssociatedObject(vc, &kHeartReadKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSInteger loved = naviMusLoved(vc);
+        if (loved >= 0 && loved != [objc_getAssociatedObject(vc, &kLovedKey) boolValue]) {
+            objc_setAssociatedObject(vc, &kLovedKey, @(loved == 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            refresh(vc, nil);
+        }
+    }
     if (!scroll) return;   // scrolled away (a list's row reused): the header stays where it was put
     if (header.superview != scroll) [scroll addSubview:header];
     CGFloat width = scroll.bounds.size.width;
