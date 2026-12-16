@@ -776,3 +776,7 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
 ## Build 107: no flicker, no black wait (`fix/cover-flicker-snappy-wait`, 2026-12-16)
 - Animated covers: a paused loop reopened goes back to its first frame (the poster) and is prerolled before it plays, so it no longer races through missed frames (ADL's two images swapping fast).
 - Snappy: while an album page completes (about 0.1 s), the screen as it was stays instead of black.
+
+## Build 108: heart and wrapped words (`fix/artist-heart-state`, 2026-12-16)
+- Artist page heart: Frozio's own buttons left out while NaviMus's are pressed (one tap counted twice and undid itself); the state confirmed by the server after a tap. Server answers are never reused from memory.
+- Karaoke: a word that wraps across rows ("(Woo-ooh-ooh-ooh)") fills its rows in order instead of the wrong one.

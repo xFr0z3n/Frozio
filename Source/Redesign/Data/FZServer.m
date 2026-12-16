@@ -135,6 +135,10 @@ static NSURLSession *session(void) {
     dispatch_once(&once, ^{
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         config.timeoutIntervalForRequest = 20;
+        // Always the server's answer as it is now: a kept answer showed an artist not loved yet after the heart was
+        // tapped (the user, build 107).
+        config.URLCache = nil;
+        config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
         s = [NSURLSession sessionWithConfiguration:config];
     });
     return s;
