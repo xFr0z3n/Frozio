@@ -237,8 +237,9 @@ static void styleBar(UINavigationBar *bar) {
     NSString *artistName = FZRArtistHeaderBarTitle();
     for (UIView *item in [items copy]) {
         BOOL artistTitle = artistName.length && [labelOf(item) isEqualToString:artistName];
-        if (artistTitle) { if (item.alpha != 0) item.alpha = 0; item.userInteractionEnabled = NO; }
-        else if (item.alpha == 0 && objc_getAssociatedObject(item, &kHiddenTitleKey)) { item.alpha = 1; item.userInteractionEnabled = YES; }
+        // Hidden, not faded: NaviMus fades the name in itself as the page scrolls.
+        if (artistTitle) { if (!item.hidden) item.hidden = YES; }
+        else if (item.hidden && objc_getAssociatedObject(item, &kHiddenTitleKey)) item.hidden = NO;
         objc_setAssociatedObject(item, &kHiddenTitleKey, artistTitle ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (item.bounds.size.width <= 100 && !artistTitle) continue;
         [items removeObject:item];
