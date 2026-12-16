@@ -1,8 +1,8 @@
 Package: com.fr0z3n.frozio
 Name: Frozio
-Version: 0.3.0
+Version: 1.0.0
 Architecture: iphoneos-arm
-Description: spoti.pw-style features and design for NaviMus (Arpeggi)
+Description: Redesign and features for NaviMus, the Subsonic music player
 Maintainer: xFr0z3n
 Author: xFr0z3n
 Section: Tweaks

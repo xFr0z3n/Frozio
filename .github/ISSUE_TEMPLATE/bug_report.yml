@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Frozio doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. Screenshots or a screen recording help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Open an album
+        2. Tap …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: frozio
+    attributes:
+      label: Frozio version
+      description: Frozio's settings → About
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: ios
+    attributes:
+      label: iOS version and device
+      placeholder: "iOS 17.5.1, iPhone 13"
+    validations:
+      required: true
+  - type: input
+    id: navimus
+    attributes:
+      label: NaviMus version
+      placeholder: "1.6.2"
+  - type: dropdown
+    id: snappy
+    attributes:
+      label: Is Snappy on?
+      options: ["Yes", "No", "Not sure"]
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Settings you changed, whether it happens every time, crash logs (Settings → Privacy & Security → Analytics & Improvements → Analytics Data → Arpeggi-…).
