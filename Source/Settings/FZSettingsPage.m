@@ -287,10 +287,10 @@ UIViewController *FZMakeSettingsPage(void) {
                                        ^NSString *{ return FZRAccentLabel(); }, ^{ FZRPickAccent(); });
     accent.symbol = @"paintpalette";
     accent.refreshOn = FZRAccentDidChangeNotification;
-    FZModRow *resetAccent = FZActionRow(@"Reset accent", @"Back to Frozio's default, #07D2FF.", ^{ FZRResetAccent(); });
+    FZModRow *resetAccent = FZActionRow(@"Reset accent colour", @"Back to Frozio's cyan, #07D2FF.", ^{ FZRResetAccent(); });
     resetAccent.symbol = @"arrow.counterclockwise";
 
-    FZModRow *inNaviMus = FZOptionRow(@"Use accent in NaviMus",
+    FZModRow *inNaviMus = FZOptionRow(@"Accent in NaviMus too",
                                       @"Sets NaviMus's own tint to the accent. Off puts NaviMus's tint back.",
                                       FZSettingsKeyAccentInNaviMus);
     inNaviMus.symbol = @"paintbrush";
@@ -313,7 +313,7 @@ UIViewController *FZMakeSettingsPage(void) {
     };
 
     FZModRow *redesign = FZOptionRow(@"Redesigned look",
-                                     @"A new look for NaviMus's screens: always dark, with their own bars and accent.",
+                                     @"Frozio's look for NaviMus: always dark, with its own bars and accent.",
                                      FZSettingsKeyRedesign);
     redesign.symbol = @"sparkles";
     redesign.glows = YES;
@@ -329,7 +329,7 @@ UIViewController *FZMakeSettingsPage(void) {
     FZModRow *tabOrder = FZPageRow(@"Tab order", ^UIViewController *{ return FZRTabOrderPage(); });
     tabOrder.subtitle = @"Put the tabs at the bottom in the order you want.";
     tabOrder.symbol = @"rectangle.split.3x1";
-    NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, pages, accent, resetAccent, inNaviMus, tabOrder, snappy, nil];
+    NSMutableArray *appearance = [NSMutableArray arrayWithObjects:redesign, accent, resetAccent, inNaviMus, tabOrder, snappy, nil];
 #ifdef FROZIO_ICON_PICKER
     // Hidden: setAlternateIconName fails with NSOSStatusErrorDomain -54 on the user's re-signed
     // install, with loose PNGs and with catalog icons alike (docs/FEATURES.md, Known issues).
@@ -349,26 +349,47 @@ UIViewController *FZMakeSettingsPage(void) {
     };
     FZModRow *offline = FZPageRow(@"Offline languages", ^UIViewController *{ return FZOfflineLanguagesPage(); });
     offline.subtitle = @"For translating with no internet.";
+    // Lyrics: everything in one page, as in the player's ⋯ → Lyrics.
+    FZModRow *online = FZWithSymbol(FZSwitchRow(@"Find lyrics online", @"When NaviMus and your server have none, Frozio looks them up (BiniLyrics, LyricsPlus, Musixmatch, Unison, NetEase, LRCLIB, QQ Music, KuGou), sending the song's title, artist, album and length.", @"fz.lyrics.lrclib"), @"magnifyingglass");
+    FZModRow *clearLyrics = FZWithSymbol(FZActionRow(@"Clear saved lyrics", @"Lyrics found online are kept on this iPhone so they show at once and offline. They're looked up again when next shown.", ^{ FZRClearStoredLyrics(); }), @"trash");
+    FZModRow *look = FZWithSymbol(FZPageRow(@"Lyrics look", ^UIViewController *{ return FZRLyricsLookPage(); }), @"textformat.size");
+    look.subtitle = @"Size, spacing, blur and glow, with presets.";
+    FZModRow *words = FZWithSymbol(FZSwitchRow(@"Word by word", @"Each word lights up as it's sung, where the lyrics time their words, with dots through instrumental breaks.", FZRKeyLyricsWords), @"text.word.spacing");
+    FZModRow *simulate = FZWithSymbol(FZOptionRow(@"Simulate word timing", @"Lyrics timed only by the line light up word by word too, at an estimated pace.", FZRKeyLyricsSimulate), @"wand.and.stars");
+    FZModRow *alone = FZWithSymbol(FZSwitchRow(@"Lyrics take over the player", @"After 4 seconds without a touch while a song plays, the controls fade and the lyrics fill the player. A tap brings them back.", FZRKeyLyricsAlone), @"rectangle.expand.vertical");
+    NSArray *lyricsSections = @[
+        FZSection(@"Sources", @[online, FZWithSymbol(lockLyrics, @"quote.bubble"), clearLyrics]),
+        FZSection(@"Display", @[look, words, simulate, alone]),
+        FZNotedSection(@"Translation", @[FZWithSymbol(googleTranslate, @"translate"), FZWithSymbol(translator, @"character.bubble"), FZWithSymbol(translateInto, @"globe"), FZWithSymbol(offline, @"arrow.down.circle")], @"Changes apply from the next line."),
+    ];
+    FZModRow *lyricsPage = FZWithSymbol(FZPageRow(@"Lyrics", ^UIViewController *{ return [[FZModPage alloc] initWithTitle:@"Lyrics" intro:nil sections:lyricsSections footer:nil]; }), @"quote.bubble");
+    lyricsPage.subtitle = @"Sources, look, word by word and translation.";
+
+    FZModRow *sorts = FZWithSymbol(FZSwitchRow(@"More sort options", @"Year (newest or oldest first) and Favourites for albums.", FZKeyLibrarySorts), @"arrow.up.arrow.down");
+    FZModRow *covers = FZWithSymbol(FZSwitchRow(@"Fix wrong covers in lists", @"NaviMus sometimes shows an earlier album's cover on a row while it scrolls.", @"fz.fix.coverReuse"), @"photo.on.rectangle");
+    FZModRow *paused = FZWithSymbol(FZChoiceRow(@"Clear paused status", @"Tells your server \"stopped\" after this long paused, so Now Playing and Discord status plugins stop showing the song. Needs NaviMus's Report playback.", FZKeyPausedStatus, FZPausedStatusChoices(), 2), @"pause.circle");
+    NSArray *librarySections = @[
+        FZNotedSection(@"Library", @[sorts, covers, blocked], @"Applies the next time a sort menu opens or a list scrolls."),
+        FZSection(@"Server", @[paused]),
+    ];
+    FZModRow *libraryPage = FZWithSymbol(FZPageRow(@"Library", ^UIViewController *{ return [[FZModPage alloc] initWithTitle:@"Library" intro:nil sections:librarySections footer:nil]; }), @"books.vertical");
+    libraryPage.subtitle = @"Sorting, covers, blocked artists and paused status.";
+
+    FZModRow *playerPage = FZWithSymbol(FZPageRow(@"Player", ^UIViewController *{ return FZRPlayerOptionsPage(); }), @"play.rectangle");
+    playerPage.subtitle = @"Background, controls, mini player and animated covers.";
+    pages.title = @"Pages";
+    pages.subtitle = @"Albums, playlists, artists and the bar buttons.";
+    pages.symbol = @"rectangle.on.rectangle";
+    FZModRow *keyboard = FZWithSymbol(FZSwitchRow(@"OLED keyboard", @"The keyboard on pure black. Changes after you restart the app.", FZKeyOLEDKeyboard), @"keyboard");
+    FZModRow *boost = FZWithSymbol(FZPageRow(@"Volume Boost", ^UIViewController *{ return FZVolumeBoostPage(); }), @"speaker.wave.3");
+    boost.subtitle = @"Louder than 100%, from a swipe or a shake.";
+    FZModRow *tabAgain = FZWithSymbol(FZSwitchRow(@"Tap a tab again for its first page", @"Each tab stays where you left it; tapping the tab you're on goes back to its first page.", FZRKeyTabsFirstPage), @"square.grid.2x2");
+    FZModRow *fresh = FZWithSymbol(FZSwitchRow(@"Start on Home", @"Every launch opens Home, each tab on its first page, instead of where you left off.", FZKeyFreshStart), @"house");
     NSMutableArray *sections = [NSMutableArray arrayWithArray:@[
-        FZNotedSection(@"Appearance", appearance, @"Changes to NaviMus's tint apply after you restart the app."),
-        FZNotedSection(@"Lyrics", @[lockLyrics, FZWithSymbol(FZSwitchRow(@"Look up lyrics online", @"When NaviMus and your server have none: online sources (BiniLyrics, LyricsPlus, Musixmatch, Unison, NetEase, LRCLIB, QQ Music, KuGou). Sends the song's title, artist, album and length.", @"fz.lyrics.lrclib"), @"magnifyingglass"),
-                                       FZWithSymbol(FZPageRow(@"Lyrics look", ^UIViewController *{ return FZRLyricsLookPage(); }), @"textformat.size"),
-                                       FZWithSymbol(FZSwitchRow(@"Word by word", @"Each word lights up as it's sung, where the lyrics time their words (Apple Music's, Musixmatch's richsync, NetEase), with dots through instrumental breaks.", FZRKeyLyricsWords), @"text.word.spacing"),
-                                       FZWithSymbol(FZSwitchRow(@"Lyrics on their own", @"After 4 seconds without a touch while a song plays, the controls fade and the lyrics fill the player. A tap brings them back.", FZRKeyLyricsAlone), @"rectangle.expand.vertical"),
-                                       FZWithSymbol(FZOptionRow(@"Simulate word timing", @"Lyrics timed only by the line light up word by word too, at an estimated pace.", FZRKeyLyricsSimulate), @"wand.and.stars"),
-                                       FZWithSymbol(googleTranslate, @"translate"),
-                                       FZWithSymbol(translator, @"character.bubble"),
-                                       FZWithSymbol(translateInto, @"globe"),
-                                       FZWithSymbol(offline, @"arrow.down.circle"),
-                                       FZWithSymbol(FZActionRow(@"Clear saved lyrics", @"Lyrics found online are kept on the phone so they show at once and offline. This removes them; they're looked up again when next shown.", ^{ FZRClearStoredLyrics(); }), @"trash")], @"Applies right away, from the next line."),
-        FZNotedSection(@"Playback", @[FZWithSymbol(FZSwitchRow(@"Haptics", @"A tap you can feel on play, pause, skip, shuffle and repeat, and ticks along the progress bar as you drag it.", FZRKeyHaptics), @"iphone.radiowaves.left.and.right"), blocked, FZWithSymbol(FZChoiceRow(@"Clear paused status", @"Tells your server \"stopped\" after this long paused, so Now Playing (and Discord status plugins) stop showing the paused song. Needs NaviMus's Report playback.", FZKeyPausedStatus, FZPausedStatusChoices(), 2), @"pause.circle")], nil),
-        FZNotedSection(@"Library", @[FZWithSymbol(FZSwitchRow(@"More sort options", @"Year (newest or oldest first) and Favourites for Albums.", FZKeyLibrarySorts), @"arrow.up.arrow.down"),
-                                      FZWithSymbol(FZSwitchRow(@"Fix wrong covers in lists", @"NaviMus shows an earlier album's cover on a reused row.", @"fz.fix.coverReuse"), @"photo.on.rectangle")],
-                       @"Applies the next time a sort menu opens or a list scrolls."),
-        FZNotedSection(@"Extras", @[FZWithSymbol(FZSwitchRow(@"OLED keyboard", @"The keyboard and its suggestions on pure black. Switch off for the normal keyboard.", FZKeyOLEDKeyboard), @"keyboard"),
-                                     FZWithSymbol(FZPageRow(@"Volume Boost", ^UIViewController *{ return FZVolumeBoostPage(); }), @"speaker.wave.3")],
-                       @"The keyboard changes after you restart the app."),
-        FZNotedSection(@"Fixes", @[guard, FZWithSymbol(FZSwitchRow(@"Tap a tab again for its first page", @"Switching tabs keeps each tab where you left it; tapping the tab you're on goes back to its first page.", FZRKeyTabsFirstPage), @"square.grid.2x2"), FZWithSymbol(FZSwitchRow(@"Start fresh", @"Every launch opens Home, each tab on its first page, instead of where you left off.", FZKeyFreshStart), @"house")], FZRestartNote),
+        FZNotedSection(@"Appearance", appearance, @"NaviMus's tint changes after you restart the app."),
+        FZSection(@"Customise", @[playerPage, lyricsPage, pages, libraryPage]),
+        FZSection(@"Extras", @[boost, keyboard]),
+        FZNotedSection(@"Behaviour", @[tabAgain, fresh, guard], FZRestartNote),
     ]];
 #ifdef FROZIO_DEBUG
     FZModRow *share = FZStatActionRow(@"Share log", @"Send frozio.log with AirDrop, Mail, Messages or Save to Files.",

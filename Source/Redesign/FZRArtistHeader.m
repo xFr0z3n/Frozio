@@ -18,7 +18,16 @@
 
 NSString *const FZRKeyArtistHeader = @"fz.redesign.artist.header";
 
-static char kHeaderKey, kLoadedKey, kLovedKey, kNameKey, kInfoKey;
+static char kHeaderKey, kLoadedKey, kLovedKey, kNameKey, kInfoKey, kPictureKey, kTriedKey, kBarKey;
+
+// The artist page showing our header: its name is hidden from the bar (FZRBarButtons asks), and a new scroll view
+// on it (NaviMus's list/grid switch) gets the header before it's ever drawn.
+static __weak UIViewController *sShownPage;
+void FZRArtistHeaderUpdate(UIViewController *vc);
+NSString *FZRArtistHeaderBarTitle(void) {
+    UIViewController *page = sShownPage;
+    return page.view.window && objc_getAssociatedObject(page, &kHeaderKey) ? objc_getAssociatedObject(page, &kNameKey) : nil;
+}
 
 static NSString *pageString(UIViewController *vc, NSString *path) {
     Class bridge = NSClassFromString(@"FZNaviMus");
@@ -93,6 +102,7 @@ static NSString *naviMusInfo(UIViewController *vc) {
                       || [label rangeOfString:@"Album" options:NSCaseInsensitiveSearch].location != NSNotFound;
         if (!counts) continue;
         if ([element accessibilityTraits] & UIAccessibilityTraitButton) continue;
+        if ([label hasPrefix:@"0 "]) continue;   // NaviMus's line before its data came (the user's screenshot, build 104)
         return label;
     }
     return nil;
@@ -103,8 +113,10 @@ static void refresh(UIViewController *vc, UIImage *picture) {
     NSDictionary *data = objc_getAssociatedObject(vc, &kLoadedKey);
     NSString *name = objc_getAssociatedObject(vc, &kNameKey);
     if (!header) return;
-    objc_setAssociatedObject(vc, &kInfoKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (picture) objc_setAssociatedObject(vc, &kPictureKey, picture, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    picture = objc_getAssociatedObject(vc, &kPictureKey);
     NSString *info = naviMusInfo(vc);
+    objc_setAssociatedObject(vc, &kInfoKey, info, OBJC_ASSOCIATION_COPY_NONATOMIC);
     if (!info && data) {
         NSArray *albums = [data[@"album"] isKindOfClass:NSArray.class] ? data[@"album"] : @[];
         NSInteger songs = 0, seconds = 0;
@@ -126,6 +138,7 @@ static void refresh(UIViewController *vc, UIImage *picture) {
 }
 
 static void load(UIViewController *vc) {
+    objc_setAssociatedObject(vc, &kTriedKey, NSDate.date, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NSString *artistID = pageString(vc, @"artistId") ?: pageString(vc, @"artist.id");
     NSString *name = pageString(vc, @"artist.name");
     objc_setAssociatedObject(vc, &kNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -235,6 +248,43 @@ static void giveRoom(UIScrollView *scroll, CGFloat room) {
     if (atTop) scroll.contentOffset = CGPointMake(0, -scroll.adjustedContentInset.top);
 }
 
+// No bar behind the page's top while it scrolls: the picture runs up under the buttons, as on the album page
+// (the user, build 104: "remove the bar at top when scrolling down").
+static void hideBar(UIViewController *vc) {
+    if (objc_getAssociatedObject(vc, &kBarKey)) return;
+    UINavigationBarAppearance *clear = [UINavigationBarAppearance new];
+    [clear configureWithTransparentBackground];
+    UINavigationItem *item = vc.navigationItem;
+    item.standardAppearance = clear;
+    item.scrollEdgeAppearance = clear;
+    item.compactAppearance = clear;
+    item.compactScrollEdgeAppearance = clear;
+    objc_setAssociatedObject(vc, &kBarKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// NaviMus's list/grid switch puts a new scroll view on the page: it gets the header just before the frame is drawn,
+// so NaviMus's own round picture never shows (the user, build 104: "the old navimus artist page for a split second").
+static IMP fz_origMoveToWindow;
+static void fz_moveToWindow(UIScrollView *self, SEL _cmd) {
+    ((void (*)(id, SEL))fz_origMoveToWindow)(self, _cmd);
+    UIViewController *page = sShownPage;
+    if (!self.window || !page || ![self isDescendantOfView:page.view]) return;
+    __weak UIViewController *weak = page;
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting, NO, 1999000, ^(CFRunLoopObserverRef o, CFRunLoopActivity a) {
+        UIViewController *again = weak;
+        if (again.view.window) { [again.view layoutIfNeeded]; FZRArtistHeaderUpdate(again); }
+    });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+    CFRelease(observer);
+    // Also on the next frames, while SwiftUI fills the new list in.
+    for (NSNumber *delay in @[@0.016, @0.05, @0.12]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *again = weak;
+            if (again.view.window) FZRArtistHeaderUpdate(again);
+        });
+    }
+}
+
 void FZRArtistHeaderUpdate(UIViewController *vc) {
     if (!FZEnabled(FZRKeyArtistHeader) || !vc.view.window) return;
     UIView *header = objc_getAssociatedObject(vc, &kHeaderKey);
@@ -246,6 +296,10 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     header.hidden = wasHidden;
     if (!header) {
         if (!scroll) return;   // not (yet) the artist page with the round picture
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            FZHookInstanceMethod(UIScrollView.class, @selector(didMoveToWindow), "v@:", (IMP)fz_moveToWindow, &fz_origMoveToWindow, "artist.header.window");
+        });
         header = FZRArtistHeaderMake();
         header.layer.zPosition = 100;
         objc_setAssociatedObject(vc, &kHeaderKey, header, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -258,10 +312,14 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
         load(vc);
         FZLog("artist header: on %@ (%@)", objc_getAssociatedObject(vc, &kNameKey) ?: @"?", NSStringFromClass(scroll.class));
     }
-    if (!objc_getAssociatedObject(vc, &kInfoKey) && naviMusInfo(vc)) {
-        refresh(vc, nil);
-        objc_setAssociatedObject(vc, &kInfoKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    sShownPage = vc;
+    NSString *info = naviMusInfo(vc);
+    if (info && ![info isEqualToString:objc_getAssociatedObject(vc, &kInfoKey)]) refresh(vc, nil);
+    // The server out of reach when the page opened (the user's screenshot, build 104: a star and "0 Songs"): asked
+    // again every 4 s until the picture is there.
+    NSDate *tried = objc_getAssociatedObject(vc, &kTriedKey);
+    if (!objc_getAssociatedObject(vc, &kPictureKey) && (!tried || -tried.timeIntervalSinceNow > 4)) load(vc);
+    hideBar(vc);
     if (!scroll) return;   // scrolled away (a list's row reused): the header stays where it was put
     if (header.superview != scroll) [scroll addSubview:header];
     CGFloat width = scroll.bounds.size.width;
