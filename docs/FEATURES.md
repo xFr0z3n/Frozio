@@ -767,3 +767,8 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
 - Album page retries itself after a server error (up to 8 tries).
 - Lyrics always the playing song's, also after fast skipping.
 - Snappy: no black wait before a page shows.
+
+## Build 106: nothing seeps through (`fix/no-black-frame`, 2026-12-16)
+- Artist page: frozen as last drawn while NaviMus swaps its list (list ↔ grid) until Frozio's header has settled; never frozen while still appearing (back from an album).
+- Album pages wait for their songs again with Snappy too (no half-built page).
+- Section letters in NaviMus's lists (Library → Artists…) in the accent colour.

@@ -8,8 +8,24 @@
 #import "Redesign/FZRAppLook.h"
 #import "Core/FZHook.h"
 #import "Core/FZLog.h"
+#import "Redesign/Kit/FZRAccent.h"
 
-static IMP fz_origCellLayout, fz_origTableCellLayout;
+static IMP fz_origCellLayout, fz_origTableCellLayout, fz_origSectionLayout;
+
+// The letters over each group of a list (Library → Artists, Songs…) in the accent colour, not grey (the user,
+// build 105). Only the plain one-line section titles iOS draws itself; anything else in a header is left alone.
+static void fz_sectionLayout(UITableViewHeaderFooterView *self, SEL _cmd) {
+    ((void (*)(id, SEL))fz_origSectionLayout)(self, _cmd);
+    if (!FZRRedesignActive()) return;
+    UIColor *accent = FZRAccentColor();
+    for (UIView *content in self.subviews) {
+        for (UIView *sub in content.subviews) {
+            if (![sub isKindOfClass:UILabel.class]) continue;
+            UILabel *label = (UILabel *)sub;
+            if (label.text.length && label.text.length <= 2 && ![label.textColor isEqual:accent]) label.textColor = accent;
+        }
+    }
+}
 
 // An artist row: its content is NaviMus's ArtistRowView (Library → Artists, Favorite Artists, searches).
 static UIView *artistRowContent(UIView *cell) {
@@ -164,6 +180,7 @@ void FZRInstallArtistChevrons(void) {
     FZLog("artist name chevron: %d/%d/%d", appear, gone, layout);
     if (!FZRRedesignActive()) return;
     BOOL ok = FZHookInstanceMethod(UICollectionViewCell.class, @selector(layoutSubviews), "v@:", (IMP)fz_cellLayout, &fz_origCellLayout, "artists.chevrons");
+    FZHookInstanceMethod(UITableViewHeaderFooterView.class, @selector(layoutSubviews), "v@:", (IMP)fz_sectionLayout, &fz_origSectionLayout, "lists.sectionLetters");
     BOOL table = FZHookInstanceMethod(UITableViewCell.class, @selector(layoutSubviews), "v@:", (IMP)fz_tableCellLayout, &fz_origTableCellLayout, "artists.chevrons.table");
     FZLog("artist chevrons: %@", ok && table ? @"installed" : @"NOT installed");
 }

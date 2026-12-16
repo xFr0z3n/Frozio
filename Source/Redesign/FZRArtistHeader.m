@@ -256,6 +256,59 @@ static void hideBar(UIViewController *vc) {
 // NaviMus's list/grid switch puts a new scroll view on the page: it gets the header just before the frame is drawn,
 // so NaviMus's own round picture never shows (the user, build 104: "the old navimus artist page for a split second").
 static IMP fz_origMoveToWindow, fz_origWillMoveToWindow, fz_origScrollLayout;
+static char kStandInKey, kVeiledKey, kSettledKey;
+
+// The page as last drawn, frozen over it while NaviMus swaps or rebuilds its list: taken before the new frame is
+// drawn, so it still shows Frozio's header. It goes once the header has sat still in the new list for a quarter of
+// a second (the user's screenshots, build 105: NaviMus's round picture, then both headers, for a moment).
+// Only a page fully on screen can be frozen: one still appearing (back from an album) isn't drawn yet, and iOS handed
+// over the leaving album page instead (the user's screenshot, build 105). UIKit's own appear state: 2 = appeared.
+static BOOL onScreen(UIViewController *page) {
+    @try {
+        return [[page valueForKey:@"_appearState"] intValue] == 2;
+    } @catch (NSException *e) {
+        return NO;
+    }
+}
+
+static void freeze(UIViewController *page) {
+    if (!page.view.window || objc_getAssociatedObject(page, &kStandInKey) || !onScreen(page)) return;
+    UIView *still = [page.view snapshotViewAfterScreenUpdates:NO];
+    if (!still) return;
+    still.frame = page.view.bounds;
+    still.layer.zPosition = 1000;
+    still.userInteractionEnabled = NO;
+    [page.view addSubview:still];
+    FZLog("artist header: page frozen while NaviMus swaps its list");
+    objc_setAssociatedObject(page, &kStandInKey, still, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(page, &kSettledKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakStill = still;
+    __weak UIViewController *weakPage = page;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *left = weakStill;   // never left behind
+        if (!left) return;
+        [left removeFromSuperview];
+        UIViewController *p = weakPage;
+        if (p && objc_getAssociatedObject(p, &kStandInKey) == left) objc_setAssociatedObject(p, &kStandInKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
+}
+
+static void thawWhenSettled(UIViewController *page, BOOL moved) {
+    UIView *still = objc_getAssociatedObject(page, &kStandInKey);
+    if (!still) return;
+    if (moved) objc_setAssociatedObject(page, &kSettledKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIViewController *weakPage = page;
+    __weak UIView *weakStill = still;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.26 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIViewController *p = weakPage;
+        UIView *s = weakStill;
+        if (!p || !s || objc_getAssociatedObject(p, &kStandInKey) != s) return;
+        FZRArtistHeaderUpdate(p);
+        if (CACurrentMediaTime() - [objc_getAssociatedObject(p, &kSettledKey) doubleValue] < 0.25) return;
+        [s removeFromSuperview];
+        objc_setAssociatedObject(p, &kStandInKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    });
+}
 
 // In the scroll view's own layout, which runs just before a frame is drawn: a list that hasn't got the header yet
 // (new after the list/grid switch, or rebuilt coming back from an album) gets it in the same frame, so NaviMus's own
@@ -266,31 +319,18 @@ static void fz_scrollLayout(UIScrollView *self, SEL _cmd) {
     if (sPlacing || !page || !self.window || self.bounds.size.height < 300) return;
     UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
     if (header.superview == self || ![self isDescendantOfView:page.view]) return;
+    freeze(page);
     sPlacing = YES;
     FZRArtistHeaderUpdate(page);
     sPlacing = NO;
 }
-static char kStandInKey, kVeiledKey;
 
 // Until the new list has the header, a still copy of ours stands where it was, over the page: SwiftUI lays the new
 // list out over a few frames, and NaviMus's round picture showed meanwhile (the user, build 104).
 static void fz_willMoveToWindow(UIScrollView *self, SEL _cmd, UIWindow *window) {
     UIViewController *page = sShownPage;
     UIView *header = page ? objc_getAssociatedObject(page, &kHeaderKey) : nil;
-    if (!window && header && header.superview == self && page.view.window && !objc_getAssociatedObject(page, &kStandInKey)) {
-        UIView *standIn = [header snapshotViewAfterScreenUpdates:NO];
-        if (standIn) {
-            standIn.frame = [header convertRect:header.bounds toView:page.view];
-            standIn.layer.zPosition = 1000;
-            standIn.userInteractionEnabled = NO;
-            [page.view addSubview:standIn];
-            objc_setAssociatedObject(page, &kStandInKey, standIn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            __weak UIView *weakStandIn = standIn;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [weakStandIn removeFromSuperview];   // never left behind
-            });
-        }
-    }
+    if (!window && header && header.superview == self) freeze(page);
     ((void (*)(id, SEL, id))fz_origWillMoveToWindow)(self, _cmd, window);
 }
 static void fz_moveToWindow(UIScrollView *self, SEL _cmd) {
@@ -302,6 +342,9 @@ static void fz_moveToWindow(UIScrollView *self, SEL _cmd) {
     BOOL topLevel = YES;
     for (UIView *up = self.superview; up && up != page.view; up = up.superview) if ([up isKindOfClass:UIScrollView.class]) { topLevel = NO; break; }
     UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
+    // List → grid: NaviMus fades the old list out as the new one comes; the page is frozen as last drawn before the
+    // fade is (the user's screenshot, build 105: the page dimmed for a moment).
+    if (header && header.superview != self) freeze(page);
     if (topLevel && header && header.superview != self) {
         self.alpha = 0;
         objc_setAssociatedObject(self, &kVeiledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -372,18 +415,15 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     CGFloat needed = FZRArtistHeaderHeight(header, width);
     CGFloat blockBelowTop = CGRectGetMaxY(block);   // NaviMus's header ends here, in content coordinates
     CGFloat wanted = MAX(0, round(needed - navTop - blockBelowTop));
+    BOOL moved = fabs(vc.additionalSafeAreaInsets.top - wanted) >= 0.5;
     giveRoom(vc, scroll, wanted);
     CGFloat top = scroll.adjustedContentInset.top;
     CGRect frame = CGRectMake(0, -top, width, top + blockBelowTop);
-    if (!CGRectEqualToRect(header.frame, frame)) header.frame = frame;
+    if (!CGRectEqualToRect(header.frame, frame)) { header.frame = frame; moved = YES; }
     if (scroll.subviews.lastObject != header) [scroll bringSubviewToFront:header];
     if (objc_getAssociatedObject(scroll, &kVeiledKey)) {
         scroll.alpha = 1;
         objc_setAssociatedObject(scroll, &kVeiledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    UIView *standIn = objc_getAssociatedObject(vc, &kStandInKey);
-    if (standIn && header.window) {
-        [standIn removeFromSuperview];
-        objc_setAssociatedObject(vc, &kStandInKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    if (header.window) thawWhenSettled(vc, moved);
 }
