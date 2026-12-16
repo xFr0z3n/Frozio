@@ -14,6 +14,7 @@
 #import "Settings/Kit/FZKitCore.h"
 #import "Core/FZLog.h"
 #import "Core/FZHook.h"
+#import <UIKit/UIGestureRecognizerSubclass.h>
 
 NSString *const FZRKeyArtistHeader = @"fz.redesign.artist.header";
 
@@ -190,6 +191,24 @@ static void wire(UIViewController *vc, UIView *header) {
     [title addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:target action:@selector(tapped)]];
 }
 
+// The header sits inside NaviMus's scroll view, and SwiftUI's own tap recognizers there still saw a touch on our
+// heart and opened the album under it (device, fix/lyrics-polish: the heart opened ADL (Deluxe)). This recognizer
+// claims every touch on the header at once, so SwiftUI's taps fail; scrolling (pans) still works through it.
+@interface FZRHeaderShield : UIGestureRecognizer
+@end
+
+@implementation FZRHeaderShield
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    self.state = UIGestureRecognizerStateRecognized;
+}
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other {
+    return ![other isKindOfClass:UIPanGestureRecognizer.class] && other.view != self.view && ![other.view isDescendantOfView:self.view];
+}
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other {
+    return NO;
+}
+@end
+
 // The room above NaviMus's header for the taller picture: kept in the scroll view's own inset setter, so SwiftUI,
 // which sets the inset again as it lays out (scrolling included), always gets it added. Setting it from outside on a
 // timer fought SwiftUI and stopped the page scrolling (device, build 103).
@@ -231,6 +250,10 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
         header.layer.zPosition = 100;
         objc_setAssociatedObject(vc, &kHeaderKey, header, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [scroll addSubview:header];
+        FZRHeaderShield *shield = [[FZRHeaderShield alloc] initWithTarget:nil action:nil];
+        shield.cancelsTouchesInView = NO;
+        shield.delaysTouchesEnded = NO;
+        [header addGestureRecognizer:shield];
         wire(vc, header);
         load(vc);
         FZLog("artist header: on %@ (%@)", objc_getAssociatedObject(vc, &kNameKey) ?: @"?", NSStringFromClass(scroll.class));
