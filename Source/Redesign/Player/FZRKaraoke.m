@@ -68,7 +68,7 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
 @implementation FZRKaraokeText {
     SGKaraokeLine *_line;
     NSArray<NSValue *> *_ranges;   // each word's characters in the text
-    NSArray<NSValue *> *_rects;    // each word's box: its glyphs across, its line fragment down; nil until laid out
+    NSArray<NSArray<NSValue *> *> *_rects;    // each word's pieces, one per row it's on (a hyphenated word wraps); nil until laid out
     CGFloat _rectsWidth;
     CALayer *_mask, *_above, *_row;
     CAGradientLayer *_edge;
@@ -144,8 +144,10 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     if (_rectsWidth != self.bounds.size.width) _rects = nil;
 }
 
-// Where each word is, by TextKit set the way UILabel sets the same text at the same width.
-- (NSArray<NSValue *> *)rects {
+// Where each word is, by TextKit set the way UILabel sets the same text at the same width: one piece per row the
+// word is on. "(Woo-ooh-ooh-ooh)" is a single timed word that wraps after "Woo-"; as one box spanning two rows the
+// fill went across the wrong row and the last one showed half lit (the user's screenshot, build 107).
+- (NSArray<NSArray<NSValue *> *> *)rects {
     if (_rects) return _rects;
     CGFloat width = self.bounds.size.width;
     NSAttributedString *text = _base.attributedText;
@@ -157,21 +159,23 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     [layout addTextContainer:container];
     [storage addLayoutManager:layout];
     [layout ensureLayoutForTextContainer:container];
-    // UILabel stacks its rows a touch differently from TextKit; over a long line (six rows) the difference added up
-    // to half a row and the last row was cut through the middle (the user's screenshot, build 107). The rows are
-    // scaled to the height UILabel really gives the text, so every row lines up with what's drawn.
     CGFloat used = [layout usedRectForTextContainer:container].size.height;
     CGFloat real = [_base sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height;
     CGFloat scale = used > 1 && real > 1 ? real / used : 1;
-    if (fabs(scale - 1) > 0.02) FZLog("karaoke: rows scaled %.3f (TextKit %.1f, label %.1f)", scale, used, real);
-    NSMutableArray<NSValue *> *rects = [NSMutableArray array];
+    NSMutableArray<NSArray<NSValue *> *> *rects = [NSMutableArray array];
     for (NSValue *value in _ranges) {
         NSRange range = value.rangeValue;
-        if (!range.length || NSMaxRange(range) > text.length) { [rects addObject:[NSValue valueWithCGRect:CGRectNull]]; continue; }
-        NSRange glyphs = [layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
-        CGRect box = [layout boundingRectForGlyphRange:glyphs inTextContainer:container];
-        CGRect fragment = [layout lineFragmentRectForGlyphAtIndex:glyphs.location effectiveRange:NULL];
-        [rects addObject:[NSValue valueWithCGRect:CGRectMake(box.origin.x, fragment.origin.y * scale, box.size.width, fragment.size.height * scale)]];
+        NSMutableArray<NSValue *> *pieces = [NSMutableArray array];
+        if (range.length && NSMaxRange(range) <= text.length) {
+            NSRange glyphs = [layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
+            [layout enumerateLineFragmentsForGlyphRange:glyphs usingBlock:^(CGRect fragment, CGRect usedRect, NSTextContainer *c, NSRange fragmentGlyphs, BOOL *stop) {
+                NSRange part = NSIntersectionRange(glyphs, fragmentGlyphs);
+                if (!part.length) return;
+                CGRect box = [layout boundingRectForGlyphRange:part inTextContainer:container];
+                [pieces addObject:[NSValue valueWithCGRect:CGRectMake(box.origin.x, fragment.origin.y * scale, box.size.width, fragment.size.height * scale)]];
+            }];
+        }
+        [rects addObject:pieces];
     }
     _rects = rects;
     _rectsWidth = width;
@@ -193,22 +197,31 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     NSArray<SGKaraokeWord *> *words = _line.words;
     if (!words.count) return;
     if (ms >= words.lastObject.end) { [self showLit]; return; }
-    NSArray<NSValue *> *rects = [self rects];
+    NSArray<NSArray<NSValue *> *> *rects = [self rects];
     if (rects.count != words.count) { [self showLit]; return; }
     CGRect row = CGRectNull;
     CGFloat cursor = 0;
     for (NSUInteger i = 0; i < words.count; i++) {
-        CGRect box = rects[i].CGRectValue;
-        if (CGRectIsNull(box)) continue;
+        NSArray<NSValue *> *pieces = rects[i];
+        if (!pieces.count) continue;
         SGKaraokeWord *word = words[i];
-        if (ms >= word.end) { row = box; cursor = CGRectGetMaxX(box) + _feather / 2; continue; }
+        CGRect last = pieces.lastObject.CGRectValue;
+        if (ms >= word.end) { row = last; cursor = CGRectGetMaxX(last) + _feather / 2; continue; }
         if (ms >= word.start) {
+            // Across the word's rows in order: the share sung so far of all its pieces together.
             double p = word.end > word.start ? (ms - word.start) / (double)(word.end - word.start) : 1;
-            row = box;
-            cursor = box.origin.x + box.size.width * p;
+            CGFloat total = 0;
+            for (NSValue *piece in pieces) total += piece.CGRectValue.size.width;
+            CGFloat left = total * p;
+            for (NSValue *piece in pieces) {
+                CGRect box = piece.CGRectValue;
+                row = box;
+                if (left <= box.size.width || piece == pieces.lastObject) { cursor = box.origin.x + MIN(left, box.size.width); break; }
+                left -= box.size.width;
+            }
         } else if (CGRectIsNull(row)) {
-            row = box;
-            cursor = box.origin.x - _feather / 2;
+            row = pieces.firstObject.CGRectValue;
+            cursor = row.origin.x - _feather / 2;
         }
         break;
     }
@@ -217,7 +230,7 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     // Only the last row reaches on below itself (its glow); any other stops where the next begins, or the next
     // row's top half lit with it (device, build 91).
     CGFloat bottom = 0;
-    for (NSValue *value in rects) if (!CGRectIsNull(value.CGRectValue)) bottom = MAX(bottom, CGRectGetMaxY(value.CGRectValue));
+    for (NSArray<NSValue *> *pieces in rects) for (NSValue *value in pieces) bottom = MAX(bottom, CGRectGetMaxY(value.CGRectValue));
     CGFloat height = CGRectGetMaxY(row) >= bottom - 0.5 ? row.size.height + _feather : row.size.height;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
