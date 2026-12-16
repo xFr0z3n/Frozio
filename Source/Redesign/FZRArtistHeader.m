@@ -222,29 +222,16 @@ static void wire(UIViewController *vc, UIView *header) {
 }
 @end
 
-// The room above NaviMus's header for the taller picture: kept in the scroll view's own inset setter, so SwiftUI,
-// which sets the inset again as it lays out (scrolling included), always gets it added. Setting it from outside on a
-// timer fought SwiftUI and stopped the page scrolling (device, build 103).
-static char kRoomKey;
-static IMP fz_origSetInset;
-static void fz_setInset(UIScrollView *self, SEL _cmd, UIEdgeInsets inset) {
-    NSNumber *room = objc_getAssociatedObject(self, &kRoomKey);
-    if (room) inset.top += room.doubleValue;
-    ((void (*)(id, SEL, UIEdgeInsets))fz_origSetInset)(self, _cmd, inset);
-}
-
-static void giveRoom(UIScrollView *scroll, CGFloat room) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        FZHookInstanceMethod(UIScrollView.class, @selector(setContentInset:), "v@:{UIEdgeInsets=dddd}", (IMP)fz_setInset, &fz_origSetInset, "artist.header.inset");
-    });
-    CGFloat old = [objc_getAssociatedObject(scroll, &kRoomKey) doubleValue];
-    if (fabs(old - room) < 0.5 && objc_getAssociatedObject(scroll, &kRoomKey)) return;
+// The room above NaviMus's header for the taller picture: given as the page's own extra safe area, so SwiftUI lays
+// its list out lower itself and its taps land where they look. A content inset added from outside (builds 103-104)
+// moved the list without SwiftUI knowing, and a tap opened the album a row further down (the user, build 104).
+static void giveRoom(UIViewController *vc, UIScrollView *scroll, CGFloat room) {
+    UIEdgeInsets extra = vc.additionalSafeAreaInsets;
+    if (fabs(extra.top - room) < 0.5) return;
     BOOL atTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1;
-    UIEdgeInsets inset = scroll.contentInset;
-    inset.top -= old;   // SwiftUI's own
-    objc_setAssociatedObject(scroll, &kRoomKey, @(room), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    scroll.contentInset = inset;   // through the hook: SwiftUI's + room
+    extra.top = room;
+    vc.additionalSafeAreaInsets = extra;
+    [vc.view layoutIfNeeded];
     if (atTop) scroll.contentOffset = CGPointMake(0, -scroll.adjustedContentInset.top);
 }
 
@@ -323,13 +310,13 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     if (!scroll) return;   // scrolled away (a list's row reused): the header stays where it was put
     if (header.superview != scroll) [scroll addSubview:header];
     CGFloat width = scroll.bounds.size.width;
-    CGFloat room = [objc_getAssociatedObject(scroll, &kRoomKey) doubleValue];
+    CGFloat room = vc.additionalSafeAreaInsets.top;
     CGFloat navTop = scroll.adjustedContentInset.top - room;
     CGFloat needed = FZRArtistHeaderHeight(header, width);
     CGFloat blockBelowTop = CGRectGetMaxY(block);   // NaviMus's header ends here, in content coordinates
     CGFloat wanted = MAX(0, round(needed - navTop - blockBelowTop));
-    giveRoom(scroll, wanted);
-    CGFloat top = navTop + wanted;
+    giveRoom(vc, scroll, wanted);
+    CGFloat top = scroll.adjustedContentInset.top;
     CGRect frame = CGRectMake(0, -top, width, top + blockBelowTop);
     if (!CGRectEqualToRect(header.frame, frame)) header.frame = frame;
     if (scroll.subviews.lastObject != header) [scroll bringSubviewToFront:header];
