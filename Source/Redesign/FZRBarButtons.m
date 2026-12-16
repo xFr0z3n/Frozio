@@ -235,6 +235,20 @@ static void styleBar(UINavigationBar *bar) {
     // On an artist page with Frozio's header the name is in the header already: NaviMus's name in the bar (shown once
     // the page scrolls) goes, or it sat as an empty circle at the top right (the user's screenshot, build 104).
     NSString *artistName = FZRArtistHeaderBarTitle();
+    // NaviMus puts the name in the bar's title, faded in as the page scrolls (device, build 104): hidden while the
+    // header shows it, back on every other page.
+    for (UIView *content in bar.subviews) {
+        for (UIView *sub in content.subviews) {
+            if (![NSStringFromClass(sub.class) isEqualToString:@"_UINavigationBarTitleControl"]) continue;
+            BOOL hide = artistName.length > 0;
+            if (hide) objc_setAssociatedObject(sub, &kHiddenTitleKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (hide && !sub.hidden) sub.hidden = YES;
+            else if (!hide && sub.hidden && objc_getAssociatedObject(sub, &kHiddenTitleKey)) {
+                sub.hidden = NO;
+                objc_setAssociatedObject(sub, &kHiddenTitleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
     for (UIView *item in [items copy]) {
         BOOL artistTitle = artistName.length && [labelOf(item) isEqualToString:artistName];
         // Hidden, not faded: NaviMus fades the name in itself as the page scrolls.
