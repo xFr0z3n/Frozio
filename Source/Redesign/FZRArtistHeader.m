@@ -193,14 +193,27 @@ static void load(UIViewController *vc) {
 // NaviMus's own control, pressed with Frozio's header out of the way: its buttons carry the same names ("Love"), and
 // one tap was found and pressed on Frozio's own heart first, so it counted twice and undid itself (device log, build 107).
 static BOOL pressNaviMus(UIViewController *page, NSArray<NSString *> *labels) {
+    // Only Frozio's three buttons go nameless for the search: hiding the whole header (build 108) left NaviMus's own
+    // heart unfound too ("no love", device log).
     UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
-    BOOL wasHidden = header.hidden;
-    header.hidden = YES;
+    NSMutableArray<UIControl *> *mine = [NSMutableArray array];
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) {
+        UIControl *control = header ? FZRArtistHeaderControl(header, i) : nil;
+        if (!control) continue;
+        [mine addObject:control];
+        [names addObject:control.accessibilityLabel ?: NSNull.null];
+        control.accessibilityLabel = nil;
+        control.isAccessibilityElement = NO;   // a titled button (Play) would still read its title
+    }
     BOOL ok = NO;
     @try {
         ok = FZRActivateNaviMusControl(page, nil, labels);
     } @finally {
-        header.hidden = wasHidden;
+        for (NSUInteger i = 0; i < mine.count; i++) {
+            mine[i].accessibilityLabel = names[i] == NSNull.null ? nil : names[i];
+            mine[i].isAccessibilityElement = YES;
+        }
     }
     return ok;
 }
