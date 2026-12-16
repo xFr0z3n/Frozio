@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea for Frozio
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you'd like Frozio to do, and why it would help.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Examples
+      description: Another app or tweak that does it, screenshots or a sketch.
