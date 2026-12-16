@@ -13,10 +13,11 @@
 #import "Prefs/FZSettings.h"
 #import "Settings/Kit/FZKitCore.h"
 #import "Core/FZLog.h"
+#import "Core/FZHook.h"
 
 NSString *const FZRKeyArtistHeader = @"fz.redesign.artist.header";
 
-static char kHeaderKey, kExtraKey, kLoadedKey, kLovedKey, kNameKey, kInfoKey;
+static char kHeaderKey, kLoadedKey, kLovedKey, kNameKey, kInfoKey;
 
 static NSString *pageString(UIViewController *vc, NSString *path) {
     Class bridge = NSClassFromString(@"FZNaviMus");
@@ -189,6 +190,32 @@ static void wire(UIViewController *vc, UIView *header) {
     [title addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:target action:@selector(tapped)]];
 }
 
+// The room above NaviMus's header for the taller picture: kept in the scroll view's own inset setter, so SwiftUI,
+// which sets the inset again as it lays out (scrolling included), always gets it added. Setting it from outside on a
+// timer fought SwiftUI and stopped the page scrolling (device, build 103).
+static char kRoomKey;
+static IMP fz_origSetInset;
+static void fz_setInset(UIScrollView *self, SEL _cmd, UIEdgeInsets inset) {
+    NSNumber *room = objc_getAssociatedObject(self, &kRoomKey);
+    if (room) inset.top += room.doubleValue;
+    ((void (*)(id, SEL, UIEdgeInsets))fz_origSetInset)(self, _cmd, inset);
+}
+
+static void giveRoom(UIScrollView *scroll, CGFloat room) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        FZHookInstanceMethod(UIScrollView.class, @selector(setContentInset:), "v@:{UIEdgeInsets=dddd}", (IMP)fz_setInset, &fz_origSetInset, "artist.header.inset");
+    });
+    CGFloat old = [objc_getAssociatedObject(scroll, &kRoomKey) doubleValue];
+    if (fabs(old - room) < 0.5 && objc_getAssociatedObject(scroll, &kRoomKey)) return;
+    BOOL atTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1;
+    UIEdgeInsets inset = scroll.contentInset;
+    inset.top -= old;   // SwiftUI's own
+    objc_setAssociatedObject(scroll, &kRoomKey, @(room), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    scroll.contentInset = inset;   // through the hook: SwiftUI's + room
+    if (atTop) scroll.contentOffset = CGPointMake(0, -scroll.adjustedContentInset.top);
+}
+
 void FZRArtistHeaderUpdate(UIViewController *vc) {
     if (!FZEnabled(FZRKeyArtistHeader) || !vc.view.window) return;
     UIView *header = objc_getAssociatedObject(vc, &kHeaderKey);
@@ -215,22 +242,14 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     if (!scroll) return;   // scrolled away (a list's row reused): the header stays where it was put
     if (header.superview != scroll) [scroll addSubview:header];
     CGFloat width = scroll.bounds.size.width;
-    CGFloat extra = [objc_getAssociatedObject(vc, &kExtraKey) doubleValue];
-    BOOL applied = fabs(scroll.contentInset.top - extra) < 0.5;
-    CGFloat navTop = scroll.adjustedContentInset.top - scroll.contentInset.top;
+    CGFloat room = [objc_getAssociatedObject(scroll, &kRoomKey) doubleValue];
+    CGFloat navTop = scroll.adjustedContentInset.top - room;
     CGFloat needed = FZRArtistHeaderHeight(header, width);
     CGFloat blockBelowTop = CGRectGetMaxY(block);   // NaviMus's header ends here, in content coordinates
     CGFloat wanted = MAX(0, round(needed - navTop - blockBelowTop));
-    if (!applied || fabs(wanted - extra) > 0.5) {
-        BOOL atTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1;
-        UIEdgeInsets inset = scroll.contentInset;
-        inset.top = wanted;
-        scroll.contentInset = inset;
-        objc_setAssociatedObject(vc, &kExtraKey, @(wanted), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (atTop) scroll.contentOffset = CGPointMake(0, -scroll.adjustedContentInset.top);
-    }
+    giveRoom(scroll, wanted);
     CGFloat top = navTop + wanted;
     CGRect frame = CGRectMake(0, -top, width, top + blockBelowTop);
     if (!CGRectEqualToRect(header.frame, frame)) header.frame = frame;
-    [scroll bringSubviewToFront:header];
+    if (scroll.subviews.lastObject != header) [scroll bringSubviewToFront:header];
 }
