@@ -78,7 +78,8 @@ static void liftIfComplete(UIView *page, FZRRevealState *state) {
 }
 
 void FZRRevealHold(UIView *page, FZRRevealPart parts) {
-    if (!page || !FZEnabled(FZRKeyReveal)) return;
+    // Snappy: no black frame while waiting, the page is there at once and fills in (the user, build 104).
+    if (!page || !FZEnabled(FZRKeyReveal) || FZEnabled(FZKeySnappy)) return;
     FZRRevealState *state = stateOf(page, YES);
     if (state.lifted) return;
     state.awaited |= parts;
