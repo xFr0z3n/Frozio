@@ -261,14 +261,25 @@ static char kStandInKey, kVeiledKey, kSettledKey;
 // The page as last drawn, frozen over it while NaviMus swaps or rebuilds its list: taken before the new frame is
 // drawn, so it still shows Frozio's header. It goes once the header has sat still in the new list for a quarter of
 // a second (the user's screenshots, build 105: NaviMus's round picture, then both headers, for a moment).
+// Only a page fully on screen can be frozen: one still appearing (back from an album) isn't drawn yet, and iOS handed
+// over the leaving album page instead (the user's screenshot, build 105). UIKit's own appear state: 2 = appeared.
+static BOOL onScreen(UIViewController *page) {
+    @try {
+        return [[page valueForKey:@"_appearState"] intValue] == 2;
+    } @catch (NSException *e) {
+        return NO;
+    }
+}
+
 static void freeze(UIViewController *page) {
-    if (!page.view.window || objc_getAssociatedObject(page, &kStandInKey)) return;
+    if (!page.view.window || objc_getAssociatedObject(page, &kStandInKey) || !onScreen(page)) return;
     UIView *still = [page.view snapshotViewAfterScreenUpdates:NO];
     if (!still) return;
     still.frame = page.view.bounds;
     still.layer.zPosition = 1000;
     still.userInteractionEnabled = NO;
     [page.view addSubview:still];
+    FZLog("artist header: page frozen while NaviMus swaps its list");
     objc_setAssociatedObject(page, &kStandInKey, still, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(page, &kSettledKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakStill = still;
@@ -331,6 +342,9 @@ static void fz_moveToWindow(UIScrollView *self, SEL _cmd) {
     BOOL topLevel = YES;
     for (UIView *up = self.superview; up && up != page.view; up = up.superview) if ([up isKindOfClass:UIScrollView.class]) { topLevel = NO; break; }
     UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
+    // List → grid: NaviMus fades the old list out as the new one comes; the page is frozen as last drawn before the
+    // fade is (the user's screenshot, build 105: the page dimmed for a moment).
+    if (header && header.superview != self) freeze(page);
     if (topLevel && header && header.superview != self) {
         self.alpha = 0;
         objc_setAssociatedObject(self, &kVeiledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
