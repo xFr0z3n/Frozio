@@ -92,12 +92,19 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     self.userInteractionEnabled = NO;
     _base = [UILabel new];
     _lit = [UILabel new];
+    // The lit text sits in a holder that carries its glow: a glow on the masked label itself would be cut along
+    // the mask's edges (a hard line under the row being sung, device, build 103, glow 150 %).
+    _litGlow = [UIView new];
+    _litGlow.userInteractionEnabled = NO;
+    _litGlow.backgroundColor = UIColor.clearColor;
     for (UILabel *label in @[_base, _lit]) {
         label.numberOfLines = 0;
         label.backgroundColor = UIColor.clearColor;
         label.text = _text;
-        [self addSubview:label];
     }
+    [self addSubview:_base];
+    [self addSubview:_litGlow];
+    [_litGlow addSubview:_lit];
     _lit.hidden = YES;
     _mask = [CALayer layer];
     _above = [CALayer layer];
@@ -132,7 +139,8 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     _base.frame = self.bounds;
-    _lit.frame = self.bounds;
+    _litGlow.frame = self.bounds;
+    _lit.frame = _litGlow.bounds;
     if (_rectsWidth != self.bounds.size.width) _rects = nil;
 }
 

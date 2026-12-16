@@ -1,6 +1,6 @@
 # HANDOFF: where Frozio stands (2026-12-15)
 
-**Latest (2026-12-16): build 103 (tab order, no artist ">", +/Download/Love choices, offline and Apple translators; before that build 102: right player cover; Retrine's Colours, LyricsPlus, LRCLIB word timing, saved lyrics, lyrics look, Google translation, pronunciation). Build 101 (skip buttons, CI watchdog, PR #79). Build 100 (taurus 2's extras: lyrics on their own, haptics, fade in when ready, PR #78). Build 99 (OLED keyboard, Volume Boost, PR #77). Build 98 (lyrics right or none, PR #76). Build 97 (Speed steps NaviMus round; Snappy = no animation, PR #75). Build 96: mini player cover kept (PR #74). Build 95: mini player title first (PR #73). Build 94: album sorts (Year and Favourites work on first use; Year newest first lists 2026 first, checked on the phone). Build 92 before it: build 91 tried on the phone and fixed (word fill, lyrics settings live, menus, pills, bar items). Both in the last entries of FEATURES.md.** NaviMus 1.6.2 (178). Open: `fzr shot` leaves out blur, filters and masked corners; `fzr` can't see Frozio's settings window.
+**Latest (2026-12-16): build 104 (lyrics polish, artist pages like albums).** NaviMus 1.6.2 (178). Open: `fzr shot` leaves out blur, filters and masked corners; `fzr` can't see Frozio's settings window.
 
 
 Read this first in a new session, then `REDESIGN_PLAN.md`, `FEATURES.md` (newest entries at the bottom), `DECISIONS.md` and `LICENSES.md`.

@@ -32,6 +32,7 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows);
 - (instancetype)initWithLine:(SGKaraokeLine *)line uppercase:(BOOL)uppercase;
 @property (nonatomic, readonly, copy) NSString *text;
 @property (nonatomic, readonly) UILabel *base, *lit;
+@property (nonatomic, readonly) UIView *litGlow;   // holds lit; give it the lit text's glow, not lit itself
 /// Both layers' attributes (font, paragraph, colour …); the text stays the line's.
 - (void)paintBase:(NSDictionary *)base lit:(NSDictionary *)lit;
 - (CGFloat)heightForWidth:(CGFloat)width;
