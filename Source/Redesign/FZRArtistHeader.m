@@ -251,7 +251,30 @@ static void hideBar(UIViewController *vc) {
 
 // NaviMus's list/grid switch puts a new scroll view on the page: it gets the header just before the frame is drawn,
 // so NaviMus's own round picture never shows (the user, build 104: "the old navimus artist page for a split second").
-static IMP fz_origMoveToWindow;
+static IMP fz_origMoveToWindow, fz_origWillMoveToWindow;
+static char kStandInKey;
+
+// Until the new list has the header, a still copy of ours stands where it was, over the page: SwiftUI lays the new
+// list out over a few frames, and NaviMus's round picture showed meanwhile (the user, build 104).
+static void fz_willMoveToWindow(UIScrollView *self, SEL _cmd, UIWindow *window) {
+    UIViewController *page = sShownPage;
+    UIView *header = page ? objc_getAssociatedObject(page, &kHeaderKey) : nil;
+    if (!window && header && header.superview == self && page.view.window && !objc_getAssociatedObject(page, &kStandInKey)) {
+        UIView *standIn = [header snapshotViewAfterScreenUpdates:NO];
+        if (standIn) {
+            standIn.frame = [header convertRect:header.bounds toView:page.view];
+            standIn.layer.zPosition = 1000;
+            standIn.userInteractionEnabled = NO;
+            [page.view addSubview:standIn];
+            objc_setAssociatedObject(page, &kStandInKey, standIn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            __weak UIView *weakStandIn = standIn;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [weakStandIn removeFromSuperview];   // never left behind
+            });
+        }
+    }
+    ((void (*)(id, SEL, id))fz_origWillMoveToWindow)(self, _cmd, window);
+}
 static void fz_moveToWindow(UIScrollView *self, SEL _cmd) {
     ((void (*)(id, SEL))fz_origMoveToWindow)(self, _cmd);
     UIViewController *page = sShownPage;
@@ -286,6 +309,7 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
         static dispatch_once_t once;
         dispatch_once(&once, ^{
             FZHookInstanceMethod(UIScrollView.class, @selector(didMoveToWindow), "v@:", (IMP)fz_moveToWindow, &fz_origMoveToWindow, "artist.header.window");
+            FZHookInstanceMethod(UIScrollView.class, @selector(willMoveToWindow:), "v@:@", (IMP)fz_willMoveToWindow, &fz_origWillMoveToWindow, "artist.header.willWindow");
         });
         header = FZRArtistHeaderMake();
         header.layer.zPosition = 100;
@@ -320,4 +344,9 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     CGRect frame = CGRectMake(0, -top, width, top + blockBelowTop);
     if (!CGRectEqualToRect(header.frame, frame)) header.frame = frame;
     if (scroll.subviews.lastObject != header) [scroll bringSubviewToFront:header];
+    UIView *standIn = objc_getAssociatedObject(vc, &kStandInKey);
+    if (standIn && header.window) {
+        [standIn removeFromSuperview];
+        objc_setAssociatedObject(vc, &kStandInKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
 }
