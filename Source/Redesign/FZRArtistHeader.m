@@ -225,13 +225,17 @@ static void wire(UIViewController *vc, UIView *header) {
 // The room above NaviMus's header for the taller picture: given as the page's own extra safe area, so SwiftUI lays
 // its list out lower itself and its taps land where they look. A content inset added from outside (builds 103-104)
 // moved the list without SwiftUI knowing, and a tap opened the album a row further down (the user, build 104).
+static BOOL sPlacing;
 static void giveRoom(UIViewController *vc, UIScrollView *scroll, CGFloat room) {
     UIEdgeInsets extra = vc.additionalSafeAreaInsets;
     if (fabs(extra.top - room) < 0.5) return;
     BOOL atTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1;
     extra.top = room;
     vc.additionalSafeAreaInsets = extra;
+    BOOL was = sPlacing;
+    sPlacing = YES;
     [vc.view layoutIfNeeded];
+    sPlacing = was;
     if (atTop) scroll.contentOffset = CGPointMake(0, -scroll.adjustedContentInset.top);
 }
 
@@ -251,7 +255,21 @@ static void hideBar(UIViewController *vc) {
 
 // NaviMus's list/grid switch puts a new scroll view on the page: it gets the header just before the frame is drawn,
 // so NaviMus's own round picture never shows (the user, build 104: "the old navimus artist page for a split second").
-static IMP fz_origMoveToWindow, fz_origWillMoveToWindow;
+static IMP fz_origMoveToWindow, fz_origWillMoveToWindow, fz_origScrollLayout;
+
+// In the scroll view's own layout, which runs just before a frame is drawn: a list that hasn't got the header yet
+// (new after the list/grid switch, or rebuilt coming back from an album) gets it in the same frame, so NaviMus's own
+// header is never on screen (the user, build 104: "make nothing seep through ever again").
+static void fz_scrollLayout(UIScrollView *self, SEL _cmd) {
+    ((void (*)(id, SEL))fz_origScrollLayout)(self, _cmd);
+    UIViewController *page = sShownPage;
+    if (sPlacing || !page || !self.window || self.bounds.size.height < 300) return;
+    UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
+    if (header.superview == self || ![self isDescendantOfView:page.view]) return;
+    sPlacing = YES;
+    FZRArtistHeaderUpdate(page);
+    sPlacing = NO;
+}
 static char kStandInKey;
 
 // Until the new list has the header, a still copy of ours stands where it was, over the page: SwiftUI lays the new
@@ -310,6 +328,7 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
         dispatch_once(&once, ^{
             FZHookInstanceMethod(UIScrollView.class, @selector(didMoveToWindow), "v@:", (IMP)fz_moveToWindow, &fz_origMoveToWindow, "artist.header.window");
             FZHookInstanceMethod(UIScrollView.class, @selector(willMoveToWindow:), "v@:@", (IMP)fz_willMoveToWindow, &fz_origWillMoveToWindow, "artist.header.willWindow");
+            FZHookInstanceMethod(UIScrollView.class, @selector(layoutSubviews), "v@:", (IMP)fz_scrollLayout, &fz_origScrollLayout, "artist.header.layout");
         });
         header = FZRArtistHeaderMake();
         header.layer.zPosition = 100;
