@@ -772,3 +772,7 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
 - Artist page: frozen as last drawn while NaviMus swaps its list (list ↔ grid) until Frozio's header has settled; never frozen while still appearing (back from an album).
 - Album pages wait for their songs again with Snappy too (no half-built page).
 - Section letters in NaviMus's lists (Library → Artists…) in the accent colour.
+
+## Build 107: no flicker, no black wait (`fix/cover-flicker-snappy-wait`, 2026-12-16)
+- Animated covers: a paused loop reopened goes back to its first frame (the poster) and is prerolled before it plays, so it no longer races through missed frames (ADL's two images swapping fast).
+- Snappy: while an album page completes (about 0.1 s), the screen as it was stays instead of black.

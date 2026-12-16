@@ -86,6 +86,16 @@ void FZRRevealHold(UIView *page, FZRRevealPart parts) {
     if (!curtain) {
         curtain = [[UIView alloc] initWithFrame:page.bounds];
         curtain.backgroundColor = UIColor.blackColor;
+        // Snappy has no slide to hide the wait behind: the screen as it was (the page tapped on) stays until the new
+        // page is complete, so it just appears; no black frame (the user's recording, build 106).
+        if (FZEnabled(FZKeySnappy)) {
+            UIView *was = [UIScreen.mainScreen snapshotViewAfterScreenUpdates:NO];
+            if (was) {
+                was.frame = UIScreen.mainScreen.bounds;
+                curtain.clipsToBounds = YES;
+                [curtain addSubview:was];
+            }
+        }
         curtain.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         curtain.layer.zPosition = kCurtainZ;
         curtain.userInteractionEnabled = NO;   // the back button stays usable under it
