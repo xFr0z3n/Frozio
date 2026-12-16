@@ -270,7 +270,7 @@ static void fz_scrollLayout(UIScrollView *self, SEL _cmd) {
     FZRArtistHeaderUpdate(page);
     sPlacing = NO;
 }
-static char kStandInKey;
+static char kStandInKey, kVeiledKey;
 
 // Until the new list has the header, a still copy of ours stands where it was, over the page: SwiftUI lays the new
 // list out over a few frames, and NaviMus's round picture showed meanwhile (the user, build 104).
@@ -297,6 +297,20 @@ static void fz_moveToWindow(UIScrollView *self, SEL _cmd) {
     ((void (*)(id, SEL))fz_origMoveToWindow)(self, _cmd);
     UIViewController *page = sShownPage;
     if (!self.window || !page || ![self isDescendantOfView:page.view]) return;
+    // The page's own list (no scroll view around it) stays invisible from its first frame until it has the header:
+    // NaviMus's round picture can't show in it meanwhile (the user, build 104: "still for a split second").
+    BOOL topLevel = YES;
+    for (UIView *up = self.superview; up && up != page.view; up = up.superview) if ([up isKindOfClass:UIScrollView.class]) { topLevel = NO; break; }
+    UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
+    if (topLevel && header && header.superview != self) {
+        self.alpha = 0;
+        objc_setAssociatedObject(self, &kVeiledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak UIScrollView *weakScroll = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIScrollView *scroll = weakScroll;   // never left invisible
+            if (scroll && objc_getAssociatedObject(scroll, &kVeiledKey)) { scroll.alpha = 1; objc_setAssociatedObject(scroll, &kVeiledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        });
+    }
     __weak UIViewController *weak = page;
     CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting, NO, 1999000, ^(CFRunLoopObserverRef o, CFRunLoopActivity a) {
         UIViewController *again = weak;
@@ -363,6 +377,10 @@ void FZRArtistHeaderUpdate(UIViewController *vc) {
     CGRect frame = CGRectMake(0, -top, width, top + blockBelowTop);
     if (!CGRectEqualToRect(header.frame, frame)) header.frame = frame;
     if (scroll.subviews.lastObject != header) [scroll bringSubviewToFront:header];
+    if (objc_getAssociatedObject(scroll, &kVeiledKey)) {
+        scroll.alpha = 1;
+        objc_setAssociatedObject(scroll, &kVeiledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     UIView *standIn = objc_getAssociatedObject(vc, &kStandInKey);
     if (standIn && header.window) {
         [standIn removeFromSuperview];
