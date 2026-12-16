@@ -1,6 +1,6 @@
 # HANDOFF: where Frozio stands (2026-12-15)
 
-**Latest (2026-12-16): build 105, release polish (PR #82).** NaviMus 1.6.2 (178). Open: `fzr shot` leaves out blur, filters and masked corners; `fzr` can't see Frozio's settings window.
+**Latest (2026-12-16): build 106 (PR #83), after build 105 release polish (PR #82).** NaviMus 1.6.2 (178). Open: `fzr shot` leaves out blur, filters and masked corners; `fzr` can't see Frozio's settings window.
 
 
 Read this first in a new session, then `REDESIGN_PLAN.md`, `FEATURES.md` (newest entries at the bottom), `DECISIONS.md` and `LICENSES.md`.
