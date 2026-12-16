@@ -36,6 +36,12 @@ static CGFloat stored(NSDictionary *look, NSString *name, CGFloat fallback, CGFl
     return [value isKindOfClass:NSNumber.class] ? held([value doubleValue], least, most) : fallback;
 }
 
+// Only the radius grew with the setting (6 → 12 pt at the same 45 %): a wider glow spread thinner, and 100, 150 and
+// 200 % looked nearly alike (the user, build 108). Now the brightness grows with it too: 45 → 68 → 90 % for a white
+// glow, its radius 6 → 7.5 → 9 pt.
+CGFloat FZRGlowRadius(CGFloat base, CGFloat glow) { return base * (0.5 + 0.5 * glow); }
+float FZRGlowOpacity(float full, CGFloat glow) { return (float)MIN(1.0, full * glow); }
+
 FZRLyricsLook FZRLyricsLookNow(void) {
     FZRLyricsLook look = kPresets[1];   // Apple Music until another is picked (the user, build 104)
     NSDictionary *saved = [[FZSettings defaults] dictionaryForKey:FZRKeyLyricsLook];
@@ -125,8 +131,8 @@ static NSArray<NSString *> *sampleLines(void) {
         label.textColor = sung ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:style.dim > 0 ? style.dim : 0.3];
         label.layer.shadowColor = (style.glow ?: UIColor.whiteColor).CGColor;
         label.layer.shadowOffset = CGSizeZero;
-        label.layer.shadowRadius = (style.glow ? style.glowRadius : 6) * look.glow;
-        label.layer.shadowOpacity = sung && look.glow > 0 ? (style.glow ? 1 : 0.45) : 0;
+        label.layer.shadowRadius = FZRGlowRadius(style.glow ? style.glowRadius : 6, look.glow);
+        label.layer.shadowOpacity = sung && look.glow > 0 ? FZRGlowOpacity(style.glow ? 1 : 0.45f, look.glow) : 0;
         NSInteger distance = labs((NSInteger)i - 1);
         [_holders[i].layer setValue:@(MIN(6 * MAX(1, look.blur), 1.4 * look.blur * style.blur * distance)) forKeyPath:@"filters.gaussianBlur.inputRadius"];
     }

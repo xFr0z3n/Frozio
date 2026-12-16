@@ -13,6 +13,10 @@ typedef struct {
 extern NSString *const FZRKeyLyricsLook;   // a dictionary; unset is the first preset, Frozio's own look
 
 FZRLyricsLook FZRLyricsLookNow(void);
+/// The glow at a look's strength (0…2): brighter as well as wider, so each step shows. `base` is the style's own
+/// radius (6 for a white glow); `full` its opacity at 100 %.
+CGFloat FZRGlowRadius(CGFloat base, CGFloat glow);
+float FZRGlowOpacity(float full, CGFloat glow);
 void FZRSetLyricsLook(FZRLyricsLook look);
 // The presets by name, Frozio's own first, and the one the look is (-1: a look of the sliders' own).
 NSArray<NSString *> *FZRLyricsLookPresetNames(void);

@@ -492,9 +492,9 @@ static void blurLine(UIView *holder, CGFloat radius, BOOL animated) {
         BOOL isLit = view == text.litGlow;
         if (glow > 0 && (style.glow || isLit)) {
             view.layer.shadowColor = (style.glow ?: UIColor.whiteColor).CGColor;
-            view.layer.shadowRadius = (style.glow ? style.glowRadius : 6) * glow;
+            view.layer.shadowRadius = FZRGlowRadius(style.glow ? style.glowRadius : 6, glow);
             view.layer.shadowOffset = CGSizeZero;
-            view.layer.shadowOpacity = style.glow ? (isLit ? 1 : 0.35) : 0.45;
+            view.layer.shadowOpacity = FZRGlowOpacity(style.glow ? (isLit ? 1 : 0.35f) : 0.45f, glow);
         } else {
             view.layer.shadowOpacity = 0;
         }
