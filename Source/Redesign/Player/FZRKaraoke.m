@@ -157,6 +157,13 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
     [layout addTextContainer:container];
     [storage addLayoutManager:layout];
     [layout ensureLayoutForTextContainer:container];
+    // UILabel stacks its rows a touch differently from TextKit; over a long line (six rows) the difference added up
+    // to half a row and the last row was cut through the middle (the user's screenshot, build 107). The rows are
+    // scaled to the height UILabel really gives the text, so every row lines up with what's drawn.
+    CGFloat used = [layout usedRectForTextContainer:container].size.height;
+    CGFloat real = [_base sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height;
+    CGFloat scale = used > 1 && real > 1 ? real / used : 1;
+    if (fabs(scale - 1) > 0.02) FZLog("karaoke: rows scaled %.3f (TextKit %.1f, label %.1f)", scale, used, real);
     NSMutableArray<NSValue *> *rects = [NSMutableArray array];
     for (NSValue *value in _ranges) {
         NSRange range = value.rangeValue;
@@ -164,7 +171,7 @@ BOOL FZRLyricRowsHavePronunciation(NSArray<FZRLyricRow *> *rows) {
         NSRange glyphs = [layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
         CGRect box = [layout boundingRectForGlyphRange:glyphs inTextContainer:container];
         CGRect fragment = [layout lineFragmentRectForGlyphAtIndex:glyphs.location effectiveRange:NULL];
-        [rects addObject:[NSValue valueWithCGRect:CGRectMake(box.origin.x, fragment.origin.y, box.size.width, fragment.size.height)]];
+        [rects addObject:[NSValue valueWithCGRect:CGRectMake(box.origin.x, fragment.origin.y * scale, box.size.width, fragment.size.height * scale)]];
     }
     _rects = rects;
     _rectsWidth = width;

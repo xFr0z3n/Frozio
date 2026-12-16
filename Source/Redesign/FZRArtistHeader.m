@@ -190,22 +190,37 @@ static void load(UIViewController *vc) {
 - (void)tapped { if (self.run) self.run(); }
 @end
 
+// NaviMus's own control, pressed with Frozio's header out of the way: its buttons carry the same names ("Love"), and
+// one tap was found and pressed on Frozio's own heart first, so it counted twice and undid itself (device log, build 107).
+static BOOL pressNaviMus(UIViewController *page, NSArray<NSString *> *labels) {
+    UIView *header = objc_getAssociatedObject(page, &kHeaderKey);
+    BOOL wasHidden = header.hidden;
+    header.hidden = YES;
+    BOOL ok = NO;
+    @try {
+        ok = FZRActivateNaviMusControl(page, nil, labels);
+    } @finally {
+        header.hidden = wasHidden;
+    }
+    return ok;
+}
+
 static void wire(UIViewController *vc, UIView *header) {
     __weak UIViewController *weak = vc;
     [FZRArtistHeaderControl(header, 0) addAction:[UIAction actionWithHandler:^(UIAction *a) {
-        if (!FZRActivateNaviMusControl(weak, nil, @[@"Shuffle", @"Repeat"])) FZLog("artist header: no shuffle");
+        if (!pressNaviMus(weak, @[@"Shuffle", @"Repeat"])) FZLog("artist header: no shuffle");
     }] forControlEvents:UIControlEventTouchUpInside];
     [FZRArtistHeaderControl(header, 1) addAction:[UIAction actionWithHandler:^(UIAction *a) {
-        if (!FZRActivateNaviMusControl(weak, nil, @[@"Play"])) FZLog("artist header: no play");
+        if (!pressNaviMus(weak, @[@"Play"])) FZLog("artist header: no play");
     }] forControlEvents:UIControlEventTouchUpInside];
     [FZRArtistHeaderControl(header, 2) addAction:[UIAction actionWithHandler:^(UIAction *a) {
         UIViewController *page = weak;
         if (!page) return;
-        if (!FZRActivateNaviMusControl(page, nil, @[@"Love", @"Unlove", @"Favourite", @"Unfavourite", @"Favorite", @"Unfavorite"])) {
+        NSInteger before = naviMusLoved(page);
+        if (!pressNaviMus(page, @[@"Love", @"Unlove", @"Favourite", @"Unfavourite", @"Favorite", @"Unfavorite"])) {
             FZLog("artist header: no love");
             return;
         }
-        NSInteger before = naviMusLoved(page);
         BOOL loved = before >= 0 ? !before : ![objc_getAssociatedObject(page, &kLovedKey) boolValue];
         objc_setAssociatedObject(page, &kLovedKey, @(loved), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         refresh(page, nil);
@@ -215,7 +230,23 @@ static void wire(UIViewController *vc, UIView *header) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIViewController *p = weakPage;
             NSInteger now = p ? naviMusLoved(p) : -1;
-            if (now < 0) return;
+            if (now < 0) {
+                // NaviMus's heart reads the same loved or not: the server says, once NaviMus has told it.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    UIViewController *again = weakPage;
+                    NSString *artistID = again ? (pageString(again, @"artistId") ?: pageString(again, @"artist.id")) : nil;
+                    if (!artistID.length) return;
+                    FZServerGet(@"getArtist", @{@"id": artistID}, ^(NSDictionary *response, NSError *error) {
+                        UIViewController *q = weakPage;
+                        NSDictionary *artist = [response[@"artist"] isKindOfClass:NSDictionary.class] ? response[@"artist"] : nil;
+                        if (!q || !artist) return;
+                        objc_setAssociatedObject(q, &kLovedKey, @(artist[@"starred"] != nil), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        refresh(q, nil);
+                        FZLog("artist header: server says loved %d", artist[@"starred"] != nil);
+                    });
+                });
+                return;
+            }
             objc_setAssociatedObject(p, &kLovedKey, @(now == 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             refresh(p, nil);
             FZLog("artist header: NaviMus's heart now %ld", (long)now);
