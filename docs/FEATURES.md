@@ -780,3 +780,7 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
 ## Build 108: heart and wrapped words (`fix/artist-heart-state`, 2026-12-16)
 - Artist page heart: Frozio's own buttons left out while NaviMus's are pressed (one tap counted twice and undid itself); the state confirmed by the server after a tap. Server answers are never reused from memory.
 - Karaoke: a word that wraps across rows ("(Woo-ooh-ooh-ooh)") fills its rows in order instead of the wrong one.
+
+## Build 109: heart and glow (`fix/glow-strength`, 2026-12-16)
+- Artist page heart loves the artist on the server itself (star / unstar), as NaviMus's own heart does; NaviMus's heart isn't reachable in its grid. Put back if the server refuses.
+- Lyrics glow grows in brightness as well as width: 100 % unchanged, 150 % and 200 % clearly stronger.
