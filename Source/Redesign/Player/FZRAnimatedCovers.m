@@ -632,7 +632,7 @@ void FZRInstallAnimatedCoverWarmUp(void) {
     FZRCoverLoop *_loop;
     AVPlayerLayer *_layer;
     UIImageView *_poster;
-    BOOL _visible;
+    BOOL _visible, _settling;
     CFTimeInterval _asked;
 }
 
@@ -683,17 +683,44 @@ void FZRInstallAnimatedCoverWarmUp(void) {
     _asked = CACurrentMediaTime();
     _file = [file copy];
     _loop = loopFor(file);
+    BOOL idle = _loop.users == 0;
     _loop.users++;
     _poster.image = posterImage(file);
     _layer.player = _loop.player;
     [self.layer removeAllAnimations];
     // With its first frame there's nothing to wait for: the cover shows at once.
     if (_poster.image || _layer.readyForDisplay) self.alpha = 1;
+    AVQueuePlayer *player = _loop.player;
+    if (idle && player.status == AVPlayerStatusReadyToPlay && CMTimeGetSeconds(player.currentTime) > 0.05) {
+        // Paused wherever the album was last left: played from there it jumped off the first frame (the poster) and its
+        // decoder raced through the frames it had missed (the user, build 106: ADL's two images swapping fast). Back to
+        // the first frame, the decoder filled, and only then played.
+        _settling = YES;
+        __weak typeof(self) weakSelf = self;
+        [player pause];
+        [player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                void (^go)(void) = ^{
+                    typeof(self) view = weakSelf;
+                    if (!view || view->_loop.player != player) return;
+                    view->_settling = NO;
+                    [view resume];
+                };
+                if (player.status != AVPlayerStatusReadyToPlay || player.rate != 0) { go(); return; }
+                @try {
+                    [player prerollAtRate:1 completionHandler:^(BOOL finished) { dispatch_async(dispatch_get_main_queue(), go); }];
+                } @catch (NSException *e) {
+                    go();
+                }
+            });
+        }];
+        return;
+    }
     [self resume];
 }
 
 - (void)resume {
-    if (sComingBack || sSeeking > 0) return;   // on the way back: the loop is started once it's on its frame
+    if (sComingBack || sSeeking > 0 || _settling) return;   // on the way back: the loop is started once it's on its frame
     if (_loop && self.window) [_loop.player play];
 }
 
