@@ -251,6 +251,7 @@ static const CGFloat kThumbSide = 72, kThumbGap = 16, kTitleGap = 12, kLyricsTop
 /// While the lines are on their own a tap on them only brings the controls back, it doesn't seek.
 @property (nonatomic) BOOL seekOff;
 - (BOOL)showSong:(NSString *)songID;
+@property (nonatomic, readonly, copy) NSString *shownSong;
 - (void)follow:(NSTimeInterval)seconds;
 /// Builds the lines again in the chosen style (FZRLyricsStyle.current) and the word, translation and pronunciation choices.
 - (void)restyle;
@@ -319,6 +320,8 @@ static NSString *FZRLyricsChoices(void) {
             FZHidden(FZRKeyLyricsTranslation), FZHidden(FZRKeyLyricsPronunciation), FZRLyricsStyle.current.key ?: @"",
             FZHidden(FZKeyLyricsGoogleTranslate), (long)FZLyricsTranslatorChosen(), FZLyricsTranslateTarget() ?: @""] stringByAppendingString:FZRLyricsLookKey()];
 }
+
+- (NSString *)shownSong { return _song; }
 
 - (BOOL)showSong:(NSString *)songID {
     NSString *choices = FZRLyricsChoices();
@@ -1424,7 +1427,22 @@ static NSDictionary *firstIn(NSDictionary *queue, NSArray<NSString *> *parts) {
         _elapsed.text = timeText(elapsed);
         _remaining.text = [@"-" stringByAppendingString:timeText(MAX(0, duration - elapsed))];
     }
-    if (_lyricsOpen) [_lyrics follow:elapsed];
+    if (_lyricsOpen) {
+        // Skipping fast left the lines of a song already gone (the user, build 104): whatever the lines show must be
+        // the playing song's. Another song's are cleared at once and the right ones shown when they come.
+        NSString *now = FZNowPlayingSongID();
+        if (now.length && ![now isEqualToString:_lyrics.shownSong]) {
+            if (![_lyrics showSong:now]) {
+                __weak typeof(self) weakSelf = self;
+                FZRFetchLyrics(now, FZNowPlayingInfo(), ^(FZSyncedLyrics *lyrics) {
+                    typeof(self) strongSelf = weakSelf;
+                    if (!strongSelf || ![now isEqualToString:FZNowPlayingSongID()]) return;
+                    if (lyrics) [strongSelf->_lyrics showSong:now];
+                });
+            }
+        }
+        [_lyrics follow:elapsed];
+    }
 }
 
 - (void)showPaused:(BOOL)paused animated:(BOOL)animated {
