@@ -37,7 +37,7 @@ static CGFloat stored(NSDictionary *look, NSString *name, CGFloat fallback, CGFl
 }
 
 FZRLyricsLook FZRLyricsLookNow(void) {
-    FZRLyricsLook look = kPresets[0];
+    FZRLyricsLook look = kPresets[1];   // Apple Music until another is picked (the user, build 104)
     NSDictionary *saved = [[FZSettings defaults] dictionaryForKey:FZRKeyLyricsLook];
     if (![saved isKindOfClass:NSDictionary.class]) return look;
     look.size = stored(saved, @"size", look.size, kLeast.size, kMost.size);

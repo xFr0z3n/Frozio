@@ -14,7 +14,8 @@ NSString *const FZRKeyCircleOthers = @"fz.redesign.circle.others";
 NSString *const FZRKeyBarWhite = @"fz.redesign.bar.white";
 NSString *const FZRKeyBarBareBack = @"fz.redesign.bar.bareBack";
 
-static char kCircleKey, kWhitenedKey;
+static char kCircleKey, kWhitenedKey, kHiddenTitleKey;
+NSString *FZRArtistHeaderBarTitle(void);
 static const CGFloat kCircle = 44;
 
 // A colour matrix that turns whatever a layer draws white and keeps its alpha: NaviMus's SwiftUI bar items draw in
@@ -231,8 +232,30 @@ static void styleBar(UINavigationBar *bar) {
     for (UIView *sub in bar.subviews) collectItems(sub, 0, items);
     // A wide item is a page's title (NaviMus's artist page puts the artist's name there, hidden until the list
     // scrolls): no glass and no move, or an empty capsule sat in the middle of the bar (device, build 46).
+    // On an artist page with Frozio's header the name is in the header already: NaviMus's name in the bar (shown once
+    // the page scrolls) goes, or it sat as an empty circle at the top right (the user's screenshot, build 104).
+    NSString *artistName = FZRArtistHeaderBarTitle();
+    // NaviMus puts the name in the bar's title, faded in as the page scrolls (device, build 104): hidden while the
+    // header shows it, back on every other page.
+    for (UIView *content in bar.subviews) {
+        for (UIView *sub in content.subviews) {
+            if (![NSStringFromClass(sub.class) isEqualToString:@"_UINavigationBarTitleControl"]) continue;
+            BOOL hide = artistName.length > 0;
+            if (hide) objc_setAssociatedObject(sub, &kHiddenTitleKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (hide && !sub.hidden) sub.hidden = YES;
+            else if (!hide && sub.hidden && objc_getAssociatedObject(sub, &kHiddenTitleKey)) {
+                sub.hidden = NO;
+                objc_setAssociatedObject(sub, &kHiddenTitleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
     for (UIView *item in [items copy]) {
-        if (item.bounds.size.width <= 100) continue;
+        BOOL artistTitle = artistName.length && [labelOf(item) isEqualToString:artistName];
+        // Hidden, not faded: NaviMus fades the name in itself as the page scrolls.
+        if (artistTitle) { if (!item.hidden) item.hidden = YES; }
+        else if (item.hidden && objc_getAssociatedObject(item, &kHiddenTitleKey)) item.hidden = NO;
+        objc_setAssociatedObject(item, &kHiddenTitleKey, artistTitle ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (item.bounds.size.width <= 100 && !artistTitle) continue;
         [items removeObject:item];
         UIView *shape = objc_getAssociatedObject(item, &kCircleKey);
         shape.hidden = YES;

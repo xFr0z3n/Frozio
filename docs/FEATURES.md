@@ -758,3 +758,12 @@ Ported one to one from taurus 2 (GPL-3.0, credited in LICENSES.md), each with a 
   - The room above is added in the scroll view's own `setContentInset:` (setting it on a timer fought SwiftUI and stopped the page scrolling).
   - A gesture recogniser on the header claims its touches, so SwiftUI's taps under it don't fire (the heart had opened the album beneath). Pans still scroll.
   - Device: Yeat's page shows the header, scrolls down and back, grid taps open the right album. The heart itself was not tapped on the device (it would change the user's favourites).
+
+## Build 105: release polish (`polish/release-1`, 2026-12-16)
+- Settings regrouped: Appearance, Customise (Player, Lyrics, Pages, Library), Extras, Behaviour; clear names ("Glass behind buttons", "Button beside Play": None / Add to Playlist / Download / Love, "Explicit badge", "Save power when warm").
+- Apple Music is the default lyrics look on a clean install.
+- Player ⋯ → Background (Fluid, Blurred Cover, Colours, Cover).
+- Artist page like albums: the name in the bar hidden; room above the list given as safe area (taps open the right album); NaviMus's list stays invisible until it has Frozio's header (no seep-through on the list/grid switch or coming back); picture retried every 4 s; "0 Songs" ignored.
+- Album page retries itself after a server error (up to 8 tries).
+- Lyrics always the playing song's, also after fast skipping.
+- Snappy: no black wait before a page shows.

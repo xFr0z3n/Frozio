@@ -669,6 +669,8 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
 
 #pragma mark data
 
+static char kLoadTriesKey;
+
 - (void)load {
     __weak typeof(self) weakSelf = self;
     NSString *endpoint = _playlist ? @"getPlaylist" : @"getAlbum", *key = _playlist ? @"playlist" : @"album";
@@ -678,9 +680,20 @@ static UILabel *infoLabel(UIFont *font, UIColor *color, NSInteger lines) {
         NSDictionary *album = [response[key] isKindOfClass:NSDictionary.class] ? response[key] : nil;
         if (!album) {
             FZLogError("redesign album: %@ failed (%@)", endpoint, error.localizedDescription ?: @"nothing");
-            [page showProblem:error.localizedDescription ?: [NSString stringWithFormat:@"The %@ couldn't be loaded.", key]];
+            if (!page->_album) [page showProblem:error.localizedDescription ?: [NSString stringWithFormat:@"The %@ couldn't be loaded.", key]];
+            // A moment without the server (the user's screenshot, build 104: "Could not reach the server" and the
+            // page stayed empty): tried again on its own, sooner first, while the page is open.
+            NSUInteger tries = [objc_getAssociatedObject(page, &kLoadTriesKey) unsignedIntegerValue] + 1;
+            objc_setAssociatedObject(page, &kLoadTriesKey, @(tries), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (tries <= 8 && !page->_album) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MIN(8.0, 1.0 * tries) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    typeof(self) again = weakSelf;
+                    if (again && !again->_album && again.view.window) [again load];
+                });
+            }
             return;
         }
+        objc_setAssociatedObject(page, &kLoadTriesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [page showAlbum:album];
     });
 }
@@ -1086,28 +1099,37 @@ static NSString *string(id value) {
 
 #pragma mark - options
 
+FZModRow *FZRButtonRow(NSString *title, NSString *switchKey, NSString *choiceKey, NSArray<NSString *> *names, NSInteger fallback);
+
+// Pages: the bars and NaviMus's pages Frozio rebuilds (album, playlist, artist).
 UIViewController *FZRRedesignOptionsPage(void) {
-    FZModRow *circleBack = FZWithSymbol(FZSwitchRow(@"Circle behind back", @"Back on every page, ⌄ in the player.", FZRKeyCircleBack), @"chevron.left.circle");
-    FZModRow *circleMore = FZWithSymbol(FZSwitchRow(@"Circle behind ⋯", @"Every page and the player.", FZRKeyCircleMore), @"ellipsis.circle");
-    FZModRow *circleOthers = FZWithSymbol(FZSwitchRow(@"Circles behind other bar buttons", @"NaviMus's sort, filter and other buttons beside ⋯.", FZRKeyCircleOthers), @"circle.grid.2x1");
-    FZModRow *circleActions = FZWithSymbol(FZSwitchRow(@"Circles behind shuffle and download", nil, FZRKeyCircleActions), @"circle.dashed");
+    FZModRow *circleBack = FZWithSymbol(FZSwitchRow(@"Back", @"On every page, and ⌄ in the player.", FZRKeyCircleBack), @"chevron.left.circle");
+    FZModRow *circleMore = FZWithSymbol(FZSwitchRow(@"More (⋯)", nil, FZRKeyCircleMore), @"ellipsis.circle");
+    FZModRow *circleOthers = FZWithSymbol(FZSwitchRow(@"Sort, filter and others", nil, FZRKeyCircleOthers), @"line.3.horizontal.decrease.circle");
+    FZModRow *circleActions = FZWithSymbol(FZSwitchRow(@"Shuffle and the button beside Play", @"On album, playlist and artist pages.", FZRKeyCircleActions), @"shuffle.circle");
+    FZModRow *barWhite = FZWithSymbol(FZSwitchRow(@"White buttons", @"Off keeps NaviMus's tint.", FZRKeyBarWhite), @"paintbrush");
+    FZModRow *bareBack = FZWithSymbol(FZSwitchRow(@"Back without the page's name", nil, FZRKeyBarBareBack), @"chevron.left");
+
+    FZModRow *reveal = FZWithSymbol(FZSwitchRow(@"Fade in when ready", @"A page appears in one fade once its cover, colour and songs are in. At once with Snappy.", FZRKeyReveal), @"sparkles.rectangle.stack");
     FZModRow *shuffle = FZWithSymbol(FZSwitchRow(@"Shuffle button", nil, FZRKeyAlbumShuffle), @"shuffle");
-    FZModRow *download = FZWithSymbol(FZSwitchRow(@"Button beside Play", @"Download, + or Love, as chosen below.", FZRKeyAlbumDownload), @"arrow.down.circle");
-    FZModRow *button = FZWithSymbol(FZChoiceRow(@"That button", nil, FZRKeyAlbumButton, @[@"Download", @"+ (Add to Playlist)", @"Love"], 0), @"heart");
+    FZModRow *button = FZWithSymbol(FZRButtonRow(@"Button beside Play", FZRKeyAlbumDownload, FZRKeyAlbumButton, @[@"Download", @"Add to Playlist", @"Love"], 0), @"arrow.down.circle");
     FZModRow *meta = FZWithSymbol(FZSwitchRow(@"Genre, type and year", nil, FZRKeyAlbumMeta), @"text.alignleft");
     extern NSString *const FZRKeyArtistHeader;
-    FZModRow *artistPage = FZWithSymbol(FZSwitchRow(@"Artist pages like albums", @"The artist's picture square across the top, with shuffle, Play and the heart as an album has them. The albums under it stay NaviMus's.", FZRKeyArtistHeader), @"person.crop.square");
-    FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Redesigned playlists", @"Frozio's playlist page: a big cover, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
-    FZModRow *reveal = FZWithSymbol(FZSwitchRow(@"Fade in when ready", @"The page appears in one smooth fade once its cover, colour and songs are in, instead of piece by piece. At once with Snappy.", FZRKeyReveal), @"sparkles.rectangle.stack");
-    FZModRow *barWhite = FZWithSymbol(FZSwitchRow(@"White bar buttons", @"Off keeps NaviMus's tint.", FZRKeyBarWhite), @"paintbrush");
-    FZModRow *bareBack = FZWithSymbol(FZSwitchRow(@"Back without the page's name", nil, FZRKeyBarBareBack), @"chevron.left");
-    NSMutableArray *sections = [NSMutableArray arrayWithObject:FZNotedSection(@"Bars", @[circleBack, circleMore, circleOthers, barWhite, bareBack], @"Every page, the album page and the player. Circles before iOS 26; iOS 26 draws its own glass.")];
-    [sections addObjectsFromArray:FZRPlayerOptionSections()];
-    [sections addObject:FZRAnimatedCoversSection()];
-    [sections addObjectsFromArray:@[
-        FZNotedSection(@"Album", @[reveal, circleActions, shuffle, download, button, meta, playlistPage, artistPage], @"Changes show the next time a page opens."),
-    ]];
-    return [[FZModPage alloc] initWithTitle:@"Redesigned pages" intro:nil sections:sections footer:nil];
+    FZModRow *artistPage = FZWithSymbol(FZSwitchRow(@"Artist pages like albums", @"The artist's picture across the top, with shuffle, Play and the heart. The albums below stay NaviMus's.", FZRKeyArtistHeader), @"person.crop.square");
+    FZModRow *playlistPage = FZWithSymbol(FZSwitchRow(@"Playlist pages like albums", @"A big cover on top, each song with its own cover.", FZRKeyPlaylistPage), @"music.note.list");
+    NSArray *sections = @[
+        FZNotedSection(@"Glass behind buttons", @[circleBack, circleMore, circleOthers, circleActions], @"Before iOS 26; iOS 26 draws its own glass."),
+        FZSection(@"Bar buttons", @[barWhite, bareBack]),
+        FZNotedSection(@"Albums, playlists and artists", @[reveal, shuffle, button, meta, playlistPage, artistPage], @"Changes show the next time a page opens."),
+    ];
+    return [[FZModPage alloc] initWithTitle:@"Pages" intro:nil sections:sections footer:nil];
+}
+
+// Player: Frozio's player, its mini player and animated covers.
+UIViewController *FZRPlayerOptionsPage(void) {
+    NSMutableArray *sections = [NSMutableArray arrayWithArray:FZRPlayerOptionSections()];
+    [sections insertObject:FZRAnimatedCoversSection() atIndex:sections.count - 1];
+    return [[FZModPage alloc] initWithTitle:@"Player" intro:nil sections:sections footer:nil];
 }
 
 #pragma mark - the album header for NaviMus's artist page
